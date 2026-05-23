@@ -214,6 +214,15 @@ void WebServer::handleFirmwareBody(AsyncWebServerRequest * /*request*/,
             return;
         }
     }
+
+    // Last chunk — commit OTA data so bootloader switches to new partition
+    if (index + len >= total) {
+        if (!Update.end()) {
+            ESP_LOGE(TAG, "Update.end() failed: %s", Update.errorString());
+        } else {
+            ESP_LOGI(TAG, "OTA committed successfully");
+        }
+    }
 }
 
 void WebServer::handleApiScreenshot(AsyncWebServerRequest *request) {
