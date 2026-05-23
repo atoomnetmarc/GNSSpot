@@ -10,8 +10,8 @@
 #include "IMqttPublisher.h"
 #include <cstring>
 
-NmeaMqttBridge::NmeaMqttBridge(IMqttPublisher &mqtt, const String &topicBase)
-    : mMqtt(mqtt), mTopicBase(topicBase) {}
+NmeaMqttBridge::NmeaMqttBridge(IMqttPublisher &mqtt)
+    : mMqtt(mqtt) {}
 
 void NmeaMqttBridge::setEnabled(bool enabled) {
     mEnabled = enabled;
@@ -31,11 +31,11 @@ void NmeaMqttBridge::onNmeaSentence(const char *sentence) {
         type[0] = tolower(type[0]);
         type[1] = tolower(type[1]);
         type[2] = tolower(type[2]);
-        String topic = mTopicBase + "/nmea/raw/" + type;
+        String topic = mMqtt.getTopicBase() + "/nmea/raw/" + type;
         mMqtt.publish(topic.c_str(), sentence, false);
     } else {
         // Fallback for malformed NMEA sentences
-        String topic = mTopicBase + "/nmea/raw";
+        String topic = mMqtt.getTopicBase() + "/nmea/raw";
         mMqtt.publish(topic.c_str(), sentence, false);
     }
 }

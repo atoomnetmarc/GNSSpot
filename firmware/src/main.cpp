@@ -54,7 +54,7 @@ static NmeaServer nmeaServer;
 static WiFiClient mqttWiFiClient;
 static PubSubClient mqttClient(mqttWiFiClient);
 static MqttPublisher mqttPub;
-static NmeaMqttBridge nmeaMqttBridge(mqttPub, appConfig.getMqttTopicBase());
+static NmeaMqttBridge nmeaMqttBridge(mqttPub);
 
 // --- StatusCollector (M5 — gathers data from four sources for TftStatus) ---
 static StatusCollector statusCollector(gpsHub, wifiManager, nmeaServer, mqttPub);

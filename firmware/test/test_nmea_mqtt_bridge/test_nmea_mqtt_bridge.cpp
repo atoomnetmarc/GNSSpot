@@ -25,6 +25,8 @@
 
 class MockMqttPublisher : public IMqttPublisher {
 public:
+    explicit MockMqttPublisher(const String &topicBase) : mTopicBase(topicBase) {}
+
     ~MockMqttPublisher() override {
         free(mLastTopic);
         free(mLastPayload);
@@ -40,10 +42,15 @@ public:
         return true;
     }
 
+    String getTopicBase() const override { return mTopicBase; }
+
     int mCallCount = 0;
     char *mLastTopic = nullptr;
     char *mLastPayload = nullptr;
     bool mLastRetained = false;
+
+private:
+    String mTopicBase;
 };
 
 // ---------------------------------------------------------------------------
@@ -57,8 +64,8 @@ static const char *kTopicBase = "gnsspot/test";
 // ---------------------------------------------------------------------------
 
 void test_disabled_bridge_does_not_publish(void) {
-    MockMqttPublisher mock;
-    NmeaMqttBridge bridge(mock, kTopicBase);
+    MockMqttPublisher mock(kTopicBase);
+    NmeaMqttBridge bridge(mock);
     bridge.setEnabled(false);
 
     bridge.onNmeaSentence("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47");
@@ -73,8 +80,8 @@ void test_disabled_bridge_does_not_publish(void) {
 // ---------------------------------------------------------------------------
 
 void test_gga_sentence_publishes_to_gga_topic(void) {
-    MockMqttPublisher mock;
-    NmeaMqttBridge bridge(mock, kTopicBase);
+    MockMqttPublisher mock(kTopicBase);
+    NmeaMqttBridge bridge(mock);
     bridge.setEnabled(true);
 
     const char *sentence = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47";
@@ -92,8 +99,8 @@ void test_gga_sentence_publishes_to_gga_topic(void) {
 // ---------------------------------------------------------------------------
 
 void test_rmc_sentence_publishes_to_rmc_topic(void) {
-    MockMqttPublisher mock;
-    NmeaMqttBridge bridge(mock, kTopicBase);
+    MockMqttPublisher mock(kTopicBase);
+    NmeaMqttBridge bridge(mock);
     bridge.setEnabled(true);
 
     const char *sentence = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
@@ -111,8 +118,8 @@ void test_rmc_sentence_publishes_to_rmc_topic(void) {
 // ---------------------------------------------------------------------------
 
 void test_malformed_sentence_uses_fallback_topic(void) {
-    MockMqttPublisher mock;
-    NmeaMqttBridge bridge(mock, kTopicBase);
+    MockMqttPublisher mock(kTopicBase);
+    NmeaMqttBridge bridge(mock);
     bridge.setEnabled(true);
 
     // Sentence with no comma — strchr returns nullptr → fallback path
@@ -131,8 +138,8 @@ void test_malformed_sentence_uses_fallback_topic(void) {
 // ---------------------------------------------------------------------------
 
 void test_short_sentence_uses_fallback_topic(void) {
-    MockMqttPublisher mock;
-    NmeaMqttBridge bridge(mock, kTopicBase);
+    MockMqttPublisher mock(kTopicBase);
+    NmeaMqttBridge bridge(mock);
     bridge.setEnabled(true);
 
     // "$GP,rest" — comma at offset 3, so (comma - sentence) = 3, not >= 4

@@ -25,8 +25,8 @@ class IMqttPublisher;
  */
 class NmeaMqttBridge {
 public:
-    /// Store references; topic building owned by this module
-    NmeaMqttBridge(IMqttPublisher &mqtt, const String &topicBase);
+    /// Store reference to IMqttPublisher; topic base is pulled live via IMqttPublisher::getTopicBase()
+    explicit NmeaMqttBridge(IMqttPublisher &mqtt);
 
     /// Enable/disable raw NMEA MQTT publishing
     void setEnabled(bool enabled);
@@ -36,6 +36,5 @@ public:
 
 private:
     IMqttPublisher &mMqtt;
-    String mTopicBase;
     bool mEnabled = false;
 };

@@ -93,6 +93,10 @@ bool MqttPublisher::connect(const String &broker, uint16_t port, const String &u
 
 // --- IMqttPublisher ---
 
+String MqttPublisher::getTopicBase() const {
+    return mTopicBase;
+}
+
 bool MqttPublisher::publish(const char *topic, const char *payload, bool retained) {
     if (!mMqttClient) {
         return false;

@@ -68,6 +68,7 @@ public:
 
     // --- IMqttPublisher interface ---
     bool publish(const char *topic, const char *payload, bool retained = false) override;
+    String getTopicBase() const override;
 
     // --- Topic-specifieke publicatie ---
     void publishParsed(const GPSData &data);

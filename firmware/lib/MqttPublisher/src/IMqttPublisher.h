@@ -14,4 +14,5 @@ class IMqttPublisher {
 public:
     virtual ~IMqttPublisher() = default;
     virtual bool publish(const char *topic, const char *payload, bool retained = false) = 0;
+    virtual String getTopicBase() const = 0;
 };
