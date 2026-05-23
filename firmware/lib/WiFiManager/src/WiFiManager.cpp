@@ -239,8 +239,7 @@ void WiFiManager::handleWiFiEvent(WiFiEvent_t event) {
             if (mState == WiFiState::Connected) {
                 fireCallbacks(mOnDisconnectedCallbacks);
             }
-            setState(WiFiState::Disconnected);
-            // Start AP for fallback
+            // Start AP for fallback (startAPMode manages state)
             startAPMode();
             break;
 
@@ -289,7 +288,8 @@ void WiFiManager::handleReconnecting() {
 
 void WiFiManager::startAPMode() {
     if (WiFi.getMode() == WIFI_MODE_AP || WiFi.getMode() == WIFI_MODE_APSTA) {
-        return; // AP already running
+        setState(WiFiState::APMode); // AP already running, ensure state is correct
+        return;
     }
 
     String apSsid = getAPSSID();
