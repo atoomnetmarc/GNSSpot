@@ -27,8 +27,8 @@ GNSSpot is an ESP32-based firmware that transforms a GNSS module into a fully ne
 | 12         | RST     | —       |
 | 14         | DC      | —       |
 | 15         | CS      | —       |
-| 16         | —       | RX      |
-| 17         | —       | TX      |
+| 16         | —       | TX      |
+| 17         | —       | RX      |
 | 18         | SCLK    | —       |
 | 19         | MISO    | —       |
 | 23         | MOSI    | —       |
