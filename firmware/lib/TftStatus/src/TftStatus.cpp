@@ -26,23 +26,6 @@
 static const char *TAG = "TftStatus";
 
 // ---------------------------------------------------------------------------
-// CP437 box-drawing character constants
-// ---------------------------------------------------------------------------
-
-const char TftStatus::DL_TOP_LEFT = '\xC9';  // ╔
-const char TftStatus::DL_TOP_RIGHT = '\xBB'; // ╗
-const char TftStatus::DL_BOT_LEFT = '\xC8';  // ╚
-const char TftStatus::DL_BOT_RIGHT = '\xBC'; // ╝
-const char TftStatus::DL_HORIZ = '\xCD';     // ═
-const char TftStatus::DL_VERT = '\xBA';      // ║
-const char TftStatus::DL_T_DOWN = '\xCB';    // ╦
-const char TftStatus::DL_T_UP = '\xCA';      // ╩
-const char TftStatus::DL_T_RIGHT = '\xCC';   // ╠
-const char TftStatus::DL_T_LEFT = '\xB9';    // ╣
-const char TftStatus::SL_HORIZ = '\xC4';     // ─
-const char TftStatus::SL_VERT = '\xB3';      // │
-
-// ---------------------------------------------------------------------------
 // Constructor
 // ---------------------------------------------------------------------------
 
@@ -110,27 +93,27 @@ void TftStatus::renderLayout() {
     tft.setFreeFont(&font_cp437_8x16);
 
     // --- Row 0: top border ---
-    putString(0, ROW_HEADER, "\xC9"); // ╔
+    putChar(0, ROW_HEADER, DL_TOP_LEFT);
     drawHorizontalLine(ROW_HEADER, 1, COLS - 2, DL_HORIZ);
-    putString(COLS - 1, ROW_HEADER, "\xBB"); // ╗
+    putChar(COLS - 1, ROW_HEADER, DL_TOP_RIGHT);
 
     // --- Row 1: header title ---
-    putString(0, ROW_HEADER + 1, "\xBA"); // ║
+    putChar(0, ROW_HEADER + 1, DL_VERT);
     putString(2, ROW_HEADER + 1, Version::FullLabel);
-    putString(COLS - 1, ROW_HEADER + 1, "\xBA"); // ║
+    putChar(COLS - 1, ROW_HEADER + 1, DL_VERT);
 
     // --- Row 2: upper divider (double-sides, single T-down at split) ---
-    putString(0, ROW_DIVIDER_UPPER, "\xCC"); // ╠
+    putChar(0, ROW_DIVIDER_UPPER, DL_T_RIGHT);
     drawHorizontalLine(ROW_DIVIDER_UPPER, 1, COL_SPLIT - 1, DL_HORIZ);
-    putString(COL_SPLIT, ROW_DIVIDER_UPPER, "\xCB"); // ╦
+    putChar(COL_SPLIT, ROW_DIVIDER_UPPER, DL_T_DOWN);
     drawHorizontalLine(ROW_DIVIDER_UPPER, COL_SPLIT + 1, COLS - 2, DL_HORIZ);
-    putString(COLS - 1, ROW_DIVIDER_UPPER, "\xB9"); // ╣
+    putChar(COLS - 1, ROW_DIVIDER_UPPER, DL_T_LEFT);
 
     // --- Rows 3-6: left panel (cols 1-18), right panel (cols 20-38) ---
     for (int16_t row = ROW_COORDS; row <= ROW_SPACER; row++) {
-        putString(0, row, "\xBA");         // ║ left edge
-        putString(COL_SPLIT, row, "\xB3"); // │ center divider
-        putString(COLS - 1, row, "\xBA");  // ║ right edge
+        putChar(0, row, DL_VERT);
+        putChar(COL_SPLIT, row, SL_VERT);
+        putChar(COLS - 1, row, DL_VERT);
     }
 
     // Left panel static labels
@@ -139,22 +122,22 @@ void TftStatus::renderLayout() {
     putString(1, ROW_COORDS + 2, " Alt:");
 
     // --- Row 7: lower divider (double-sides, single T-up at split) ---
-    putString(0, ROW_DIVIDER_LOWER, "\xCC"); // ╠
+    putChar(0, ROW_DIVIDER_LOWER, DL_T_RIGHT);
     drawHorizontalLine(ROW_DIVIDER_LOWER, 1, COL_SPLIT - 1, DL_HORIZ);
-    putString(COL_SPLIT, ROW_DIVIDER_LOWER, "\xCA"); // ╩
+    putChar(COL_SPLIT, ROW_DIVIDER_LOWER, DL_T_UP);
     drawHorizontalLine(ROW_DIVIDER_LOWER, COL_SPLIT + 1, COLS - 2, DL_HORIZ);
-    putString(COLS - 1, ROW_DIVIDER_LOWER, "\xB9"); // ╣
+    putChar(COLS - 1, ROW_DIVIDER_LOWER, DL_T_LEFT);
 
     // --- Rows 8-13: bottom panel (single column, cols 1-38) ---
     for (int16_t row = ROW_NET_BASE; row <= ROW_FOOTER_DIV; row++) {
-        putString(0, row, "\xBA");        // ║
-        putString(COLS - 1, row, "\xBA"); // ║
+        putChar(0, row, DL_VERT);
+        putChar(COLS - 1, row, DL_VERT);
     }
 
     // --- Row 14: bottom border (frame closure) ---
-    putString(0, ROW_FOOTER, "\xC8"); // ╚
+    putChar(0, ROW_FOOTER, DL_BOT_LEFT);
     drawHorizontalLine(ROW_FOOTER, 1, COLS - 2, DL_HORIZ);
-    putString(COLS - 1, ROW_FOOTER, "\xBC"); // ╝
+    putChar(COLS - 1, ROW_FOOTER, DL_BOT_RIGHT);
 }
 
 void TftStatus::renderData(const StatusData &data) {
@@ -181,7 +164,7 @@ void TftStatus::renderData(const StatusData &data) {
         } else {
             snprintf(timeBuf, sizeof(timeBuf), "--:--:-- UTC");
         }
-        int16_t timeCol = (COLS - 1) - static_cast<int16_t>(strlen(timeBuf));
+        int16_t timeCol = (COLS - 2) - static_cast<int16_t>(strlen(timeBuf));
         putStringSprite(spr, timeCol, timeBuf);
         putCharSprite(spr, COLS - 1, DL_VERT); // ║
         Display.pushSprite(0, (ROW_HEADER + 1) * FONT_H);
@@ -459,6 +442,12 @@ void TftStatus::renderData(const StatusData &data) {
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
+
+void TftStatus::putChar(int16_t col, int16_t row, char c) {
+    TFT_eSPI &tft = Display.getTFT();
+    tft.drawChar(col * FONT_W, row * FONT_H, static_cast<unsigned char>(c),
+                 TFT_WHITE, TFT_BLUE, 1);
+}
 
 void TftStatus::putString(int16_t col, int16_t row, const char *str) {
     TFT_eSPI &tft = Display.getTFT();

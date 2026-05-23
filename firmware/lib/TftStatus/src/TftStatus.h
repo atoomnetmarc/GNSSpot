@@ -105,20 +105,21 @@ private:
     static constexpr int16_t COL_SPLIT = 19; // Center divider column
 
     // --- CP437 box-drawing characters ---
-    static const char DL_TOP_LEFT;  // ╔ 0xC9
-    static const char DL_TOP_RIGHT; // ╗ 0xBB
-    static const char DL_BOT_LEFT;  // ╚ 0xC8
-    static const char DL_BOT_RIGHT; // ╝ 0xBC
-    static const char DL_HORIZ;     // ═ 0xCD
-    static const char DL_VERT;      // ║ 0xBA
-    static const char DL_T_DOWN;    // ╦ 0xCB  (double top/sides, single down)
-    static const char DL_T_UP;      // ╩ 0xCA  (double sides/bottom, single up)
-    static const char DL_T_RIGHT;   // ╠ 0xCC  (double left, single right)
-    static const char DL_T_LEFT;    // ╣ 0xB9  (double right, single left)
-    static const char SL_HORIZ;     // ─ 0xC4
-    static const char SL_VERT;      // │ 0xB3
+    static constexpr char DL_TOP_LEFT = '\xC9';  // ╔
+    static constexpr char DL_TOP_RIGHT = '\xBB'; // ╗
+    static constexpr char DL_BOT_LEFT = '\xC8';  // ╚
+    static constexpr char DL_BOT_RIGHT = '\xBC'; // ╝
+    static constexpr char DL_HORIZ = '\xCD';     // ═
+    static constexpr char DL_VERT = '\xBA';      // ║
+    static constexpr char DL_T_DOWN = '\xD1';    // ╤  (double top/sides, single down)
+    static constexpr char DL_T_UP = '\xCF';      // ╧  (double sides/bottom, single up)
+    static constexpr char DL_T_RIGHT = '\xCC';   // ╠  (double left, single right)
+    static constexpr char DL_T_LEFT = '\xB9';    // ╣  (double right, single left)
+    static constexpr char SL_HORIZ = '\xC4';     // ─
+    static constexpr char SL_VERT = '\xB3';      // │
 
     // --- Rendering helpers ---
+    void putChar(int16_t col, int16_t row, char c);
     void putString(int16_t col, int16_t row, const char *str);
     void putStringRight(int16_t col, int16_t row, int16_t width, const char *str);
     void clearCells(int16_t col, int16_t row, int16_t w, int16_t h);
