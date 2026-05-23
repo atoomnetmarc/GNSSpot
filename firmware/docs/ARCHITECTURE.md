@@ -1,0 +1,125 @@
+# GNSSpot Architecture
+
+## Module Overview
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│  setup() — Dependency Injection Wiring                           │
+│  [src/main.cpp]                                                  │
+├──────────────────────────────────────────────────────────────────┤
+│                                                                  │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐                       │
+│  │AppConfig │  │WiFiManager│  │WebServer │  Config Stack          │
+│  │(NVS cfg) │  │(WiFi/AP) │  │(REST+FW) │                       │
+│  └──────────┘  └──────────┘  └──────────┘                       │
+│                                                                  │
+│  ┌───────────────────────────────────────────────────┐           │
+│  │                GPS Pipeline                        │           │
+│  │  Serial2 → gpsTask (FreeRTOS)                     │           │
+│  │         → GpsDataAssembler (pure function)        │           │
+│  │         → GPSDataHub (pub/sub)                    │           │
+│  │         → NmeaRingBuffer (raw NMEA adapter)       │           │
+│  └───────────────────────────────────────────────────┘           │
+│                                                                  │
+│  ┌───────────────────────────────────────────────────┐           │
+│  │              NMEA Pipeline                         │           │
+│  │  NmeaRingBuffer → NmeaDispatcher                  │           │
+│  │                → NmeaServer (TCP/mDNS)            │           │
+│  │                → NmeaMqttBridge (raw NMEA MQTT)   │           │
+│  └───────────────────────────────────────────────────┘           │
+│                                                                  │
+│  ┌───────────────────────────────────────────────────┐           │
+│  │              MQTT Pipeline                         │           │
+│  │  GPSDataHub → MqttPublisher (FreeRTOS)            │           │
+│  │            → PubSubClient                         │           │
+│  │            → JSON (GPSData) topics                │           │
+│  │  NmeaDispatcher → NmeaMqttBridge → IMqttPublisher │           │
+│  │            → raw NMEA topics                      │           │
+│  └───────────────────────────────────────────────────┘           │
+│                                                                  │
+│  ┌───────────────────────────────────────────────────┐           │
+│  │              Display Pipeline                      │           │
+│  │  GPSDataHub ┐                                     │           │
+│  │  WiFiManager ├→ StatusCollector → TftStatus       │           │
+│  │  NmeaServer  │   (data snapshot)    (renderer)    │           │
+│  │  MqttPublisher┘                                   │           │
+│  │              TftDisplay (ILI9341 via TFT_eSPI)    │           │
+│  └───────────────────────────────────────────────────┘           │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+## Library Structure
+
+- Library code in `lib/<Name>/src/`
+- Application code in `src/`
+- All module instances created as `static` globals in [`src/main.cpp`](src/main.cpp)
+- Dependencies injected via `begin()` methods, not constructors (consistent with Arduino initialization model)
+- Forward declarations in headers minimize coupling
+
+| Library | Purpose |
+|---------|---------|
+| `AppConfig` | NVS-backed persistent configuration |
+| `WiFiManager` | WiFi AP+STA dual-mode, multi-callback observer |
+| `WebServer` | REST API + firmware OTA upload |
+| `GpsParser` | Serial2 NMEA reading, TinyGPS++ parsing, PPS clock sync |
+| `GpsDataAssembler` | Pure function — extracts `GPSData` from `TinyGPSPlus` (host-testable) |
+| `GpsDataHub` | Thread-safe GPSData pub/sub with FreeRTOS task notification |
+| `GpsDataTypes` | `GPSData` struct — shared data contract |
+| `NmeaRingBuffer` | Adapter over FreeRTOS ringbuf — creation, send, receive, drop counting |
+| `NmeaDispatcher` | Ringbuffer consumer — fan-out to `std::function` subscribers |
+| `NmeaServer` | NMEA-0183 TCP server (port 10110) + mDNS advertisement |
+| `NmeaMqttBridge` | Bridge: NmeaDispatcher callback → `IMqttPublisher::publish()` raw NMEA topics |
+| `MqttPublisher` | FreeRTOS task + PubSubClient wrapper — GPS JSON, status, broker connect/reconnect |
+| `StatusCollector` | Polls GPSDataHub, WiFiManager, NmeaServer, MqttPublisher → `StatusData` snapshot |
+| `TftDisplay` | Low-level ILI9341 adapter via TFT_eSPI |
+| `TftStatus` | CP437 layout renderer — consumes `StatusData`, renders to `TftDisplay` |
+
+## FreeRTOS Tasks
+
+| Task | Module | Purpose |
+|------|--------|---------|
+| `gps` | [`lib/Gps/src/GpsParser.cpp`](lib/Gps/src/GpsParser.cpp) | Read Serial2, parse NMEA with TinyGPS++, publish to GPSDataHub + NmeaRingBuffer |
+| `nmeaDisp` | [`lib/NmeaDispatcher/src/NmeaDispatcher.cpp`](lib/NmeaDispatcher/src/NmeaDispatcher.cpp) | Consume NmeaRingBuffer, fan-out to NmeaServer + NmeaMqttBridge |
+| `publisherTask` | [`lib/MqttPublisher/src/MqttPublisher.cpp`](lib/MqttPublisher/src/MqttPublisher.cpp) | Wait on GPSDataHub notifications, publish GPS JSON to MQTT, auto-reconnect |
+| `statusTask` | [`lib/TftStatus/src/TftStatus.cpp`](lib/TftStatus/src/TftStatus.cpp) | Periodic TFT refresh — polls StatusCollector, renders StatusData snapshot |
+
+## Data Flow
+
+### GPS → Consumers
+```
+Serial2 (U-blox)
+  → gpsTask [FreeRTOS]
+    → TinyGPS++ encode
+    → GpsDataAssembler::assemble() (pure function)
+    → GPSDataHub.publish(GPSData)
+      → MqttPublisher (JSON via GPSDataHub notification)
+    → NmeaRingBuffer.send() (raw NMEA)
+      → NmeaDispatcher
+        → NmeaServer (TCP port 10110)
+        → NmeaMqttBridge → IMqttPublisher::publish() (raw NMEA MQTT topic)
+  → TftStatus ← StatusCollector ← GPSDataHub.getLatestData()
+```
+
+### WiFi State Machine
+```
+WiFiManager
+  → onConnected callback:
+    → NmeaDispatcher.start()
+    → NmeaServer.start() + mDNS
+    → MQTT broker connect + NmeaMqttBridge.setEnabled()
+  → onDisconnected callback:
+    → NmeaServer.stop()
+    → NmeaDispatcher.stop()
+  → onIPv6Ready callback:
+    → NmeaServer.refreshMdns()
+```
+
+## Key Design Decisions
+
+- **No dynamic allocation during operation**: All module instances are static globals
+- **Callback-based WiFi integration**: WiFiManager fires `std::function` callbacks on state changes
+- **Pub/sub for GPS data**: GPSDataHub decouples GPS parser from consumers via FreeRTOS task notification
+- **Ringbuffer for NMEA**: Lock-free IPC between GPS task and NMEA dispatcher, encapsulated in `NmeaRingBuffer`
+- **IMqttPublisher interface**: Enables mock-based testing — two real adapters (`MqttPublisher` for JSON, `NmeaMqttBridge` for raw NMEA)
+- **StatusCollector horizontal split**: Data gathering and rendering are separate concerns — `renderData(StatusData)` is a pure function, testable without hardware
+- **GpsDataAssembler pure function**: GPS data extraction is separated from I/O concerns, host-testable with recorded NMEA sentences

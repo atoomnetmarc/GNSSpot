@@ -1,0 +1,52 @@
+# GNSSpot, a GPS NMEA server
+
+GNSSpot is an ESP32-based firmware that transforms a GNSS module into a fully networked GPS/NMEA server. It parses raw NMEA-0183 sentences from a GPS receiver and distributes both parsed GPS data as JSON over MQTT and raw NMEA-0183 sentences over TCP (port 10110), advertised via mDNS as \_nmea-0183.\_tcp for zero-configuration network discovery. The device also features a TFT status display, WiFi management, and a web-based configuration UI with over-the-air firmware updates.
+
+![](gnsspot-screenshot.png)
+
+# Features
+
+- Parsed GPS data published as JSON over MQTT
+- Raw NMEA-0183 TCP server on port 10110 with mDNS discovery (`_nmea-0183._tcp`)
+- TFT status display showing GPS fix, WiFi, NMEA clients, and MQTT state
+- Web-based configuration UI with over-the-air firmware updates
+- PPS-disciplined RTC for ~10ms time synchronization
+- WiFi AP+STA dual-mode with automatic failover
+
+# Requirements
+
+- MH-ET LIVE ESP32 Minikit
+- u-blox M7N GNSS module
+- ILI9341 TFT display (SPI, 240×320)
+
+# Pins
+
+| ESP32 GPIO | TFT pin | GPS pin |
+| ---------- | ------- | ------- |
+| 4          | —       | PPS     |
+| 12         | RST     | —       |
+| 14         | DC      | —       |
+| 15         | CS      | —       |
+| 16         | —       | RX      |
+| 17         | —       | TX      |
+| 18         | SCLK    | —       |
+| 19         | MISO    | —       |
+| 23         | MOSI    | —       |
+| 33         | BL      | —       |
+
+# Build & Flash
+
+```
+pio run          # build
+pio run -t upload # flash
+```
+
+# MQTT Topics
+
+| Topic                         | Description                                  |
+| ----------------------------- | -------------------------------------------- |
+| `{topicBase}/gnss`            | Parsed GPS data as JSON                      |
+| `{topicBase}/status`          | Device status (online/offline, LWT)          |
+| `{topicBase}/nmea/raw/{type}` | Raw NMEA sentences per type (GGA, RMC, etc.) |
+
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)

@@ -1,0 +1,7 @@
+{
+    "name": "TftDisplay",
+    "version": "1.0.0",
+    "description": "Low-level TFT display wrapper for ILI9341 via TFT_eSPI",
+    "frameworks": ["arduino"],
+    "platforms": ["espressif32"]
+}

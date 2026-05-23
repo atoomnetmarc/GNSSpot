@@ -1,0 +1,6 @@
+{
+  "name": "NmeaDispatcher",
+  "version": "1.0.0",
+  "description": "NMEA sentence ringbuffer fan-out dispatcher",
+  "dependencies": []
+}

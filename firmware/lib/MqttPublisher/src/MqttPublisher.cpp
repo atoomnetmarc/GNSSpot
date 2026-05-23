@@ -1,0 +1,483 @@
+/**
+ * @file MqttPublisher.cpp
+ * @brief GNSSpot MQTT publisher — implementation
+ *
+ * @copyright 2026 Marc Ketel
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "MqttPublisher.h"
+#include "NmeaServer.h"
+#include "Version.h"
+#include <ArduinoJson.h>
+#include <WiFi.h>
+#include <arpa/inet.h>
+#include <esp_log.h>
+#include <esp_mac.h>
+#include <esp_netif.h>
+#include <esp_system.h>
+#include <sys/socket.h>
+
+static const char *TAG = "MqttPublisher";
+
+// ---------------------------------------------------------------------------
+// Lifecycle
+// ---------------------------------------------------------------------------
+
+void MqttPublisher::begin(PubSubClient &mqttClient, const String &topicBase, GPSDataHub &gpsHub,
+                          const DeviceInfo &deviceInfo) {
+    mMqttClient = &mqttClient;
+    mTopicBase = topicBase;
+    mGpsHub = &gpsHub;
+    mDeviceInfo = deviceInfo;
+    mMutex = xSemaphoreCreateMutex();
+
+    // Hostname fallback: derive from Version::Name + MAC suffix if not provided
+    if (mDeviceInfo.hostname.isEmpty()) {
+        mDeviceInfo.hostname = buildHostname();
+    }
+
+    BaseType_t ret = xTaskCreate(
+        publisherTask,
+        "mqttPub",
+        4096,
+        this,
+        2,
+        &mTaskHandle);
+
+    if (ret != pdPASS) {
+        ESP_LOGE(TAG, "Task creation failed");
+        mTaskHandle = nullptr;
+        return;
+    }
+
+    mGpsHub->subscribe(mTaskHandle);
+    ESP_LOGI(TAG, "Started — topic base: '%s', host: %s", mTopicBase.c_str(), mDeviceInfo.hostname.c_str());
+}
+
+// ---------------------------------------------------------------------------
+// Connect / Reconnect
+// ---------------------------------------------------------------------------
+
+void MqttPublisher::onMqttConnected() {
+    publishStatus("online");
+    publishDeviceInfo();
+}
+
+bool MqttPublisher::connect(const String &broker, uint16_t port, const String &user, const String &pass) {
+    if (!mMqttClient) {
+        return false;
+    }
+
+    mBroker = broker;
+    mPort = port;
+    mBrokerUser = user;
+    mBrokerPass = pass;
+
+    mClientId = String(Version::Name) + "-" + WiFi.macAddress();
+    mLwtTopic = buildTopic("status");
+
+    mMqttClient->setServer(mBroker.c_str(), mPort);
+
+    if (attemptConnect()) {
+        ESP_LOGI(TAG, "MQTT connected to %s:%d", mBroker.c_str(), mPort);
+        mLastReconnectAttempt = 0;
+        onMqttConnected();
+        return true;
+    }
+
+    ESP_LOGW(TAG, "MQTT connect failed — rc=%d", mMqttClient->state());
+    mLastReconnectAttempt = millis();
+    return false;
+}
+
+// --- IMqttPublisher ---
+
+bool MqttPublisher::publish(const char *topic, const char *payload, bool retained) {
+    if (!mMqttClient) {
+        return false;
+    }
+    if (!mMqttClient->connected()) {
+        return false; // QoS 0 — drop
+    }
+
+    xSemaphoreTake(mMutex, portMAX_DELAY);
+    bool ok = mMqttClient->publish(topic, payload, retained);
+    xSemaphoreGive(mMutex);
+
+    return ok;
+}
+
+// --- Topic-specifieke publicatie ---
+
+void MqttPublisher::publishParsed(const GPSData &data) {
+    String json = serializeGpsData(data);
+    String topic = buildTopic("gnss");
+    publish(topic.c_str(), json.c_str(), false);
+}
+
+void MqttPublisher::publishStatus(const char *status) {
+    String topic = buildTopic("status");
+    publish(topic.c_str(), status, true);
+    ESP_LOGI(TAG, "Status: %s", status);
+}
+
+// --- Configuration ---
+
+void MqttPublisher::setTopicBase(const String &topicBase) {
+    xSemaphoreTake(mMutex, portMAX_DELAY);
+    mTopicBase = topicBase;
+    xSemaphoreGive(mMutex);
+    ESP_LOGI(TAG, "Topic base changed to: '%s'", topicBase.c_str());
+}
+
+// --- Thread-safe client loop ---
+
+bool MqttPublisher::loopClient() {
+    if (!mMqttClient) {
+        return false;
+    }
+    xSemaphoreTake(mMutex, portMAX_DELAY);
+    bool ok = mMqttClient->loop();
+    xSemaphoreGive(mMutex);
+    return ok;
+}
+
+// --- Status queries ---
+
+bool MqttPublisher::isConnected() const {
+    return mMqttClient && mMqttClient->connected();
+}
+
+String MqttPublisher::getStatusTopic() const {
+    return buildTopic("status");
+}
+
+// ---------------------------------------------------------------------------
+// Discovery topics (retained, published once on MQTT connect)
+// ---------------------------------------------------------------------------
+
+static const char *resetReasonString(esp_reset_reason_t reason) {
+    switch (reason) {
+        case ESP_RST_POWERON:
+            return "power_on";
+        case ESP_RST_EXT:
+            return "external_pin";
+        case ESP_RST_SW:
+            return "software";
+        case ESP_RST_PANIC:
+            return "panic";
+        case ESP_RST_INT_WDT:
+            return "int_wdt";
+        case ESP_RST_TASK_WDT:
+            return "task_wdt";
+        case ESP_RST_WDT:
+            return "other_wdt";
+        case ESP_RST_DEEPSLEEP:
+            return "deep_sleep";
+        case ESP_RST_BROWNOUT:
+            return "brownout";
+        case ESP_RST_SDIO:
+            return "sdio";
+        default:
+            return "unknown";
+    }
+}
+
+static String buildIso8601BootTime() {
+    // Parse __DATE__ "Mmm dd yyyy" + __TIME__ "hh:mm:ss" into ISO 8601
+    char month[4];
+    int day, year, hour, min, sec;
+    sscanf(__DATE__, "%3s %d %d", month, &day, &year);
+    sscanf(__TIME__, "%d:%d:%d", &hour, &min, &sec);
+
+    // Month string → number
+    static const char *months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    int mon = 1;
+    for (int i = 0; i < 12; i++) {
+        if (strcmp(month, months[i]) == 0) {
+            mon = i + 1;
+            break;
+        }
+    }
+
+    char buf[21];
+    snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02dZ", year, mon, day, hour, min, sec);
+    return String(buf);
+}
+
+void MqttPublisher::publishDeviceInfo() {
+    // 1. {base}/device/hostname
+    {
+        String topic = buildTopic("device/hostname");
+        publish(topic.c_str(), mDeviceInfo.hostname.c_str(), true);
+    }
+
+    // 2. {base}/device/network — also re-publishable on IPv6 SLAAC completion
+    publishNetworkInfo();
+
+    // 3. {base}/device/version
+    {
+        JsonDocument doc;
+        doc["fw"] = mDeviceInfo.fwVersion;
+        doc["build"] = mDeviceInfo.fwBuildDate;
+        doc["sdk"] = esp_get_idf_version();
+        String json;
+        serializeJson(doc, json);
+        String topic = buildTopic("device/version");
+        publish(topic.c_str(), json.c_str(), true);
+    }
+
+    // 4. {base}/device/capabilities
+    {
+        String topic = buildTopic("device/capabilities");
+        publish(topic.c_str(), R"(["nmea-tcp","nmea-mqtt","gps-json-mqtt","mDNS","web-config","OTA"])", true);
+    }
+
+    // 5. {base}/device/config
+    {
+        JsonDocument doc;
+        doc["tcp_enabled"] = mDeviceInfo.nmeaTcpEnabled;
+        doc["mdns_enabled"] = mDeviceInfo.nmeaMdnsEnabled;
+        doc["nmea_mqtt_enabled"] = mDeviceInfo.nmeaMqttEnabled;
+        String json;
+        serializeJson(doc, json);
+        String topic = buildTopic("device/config");
+        publish(topic.c_str(), json.c_str(), true);
+    }
+
+    // 6. {base}/device/boot — only on first connect
+    if (!mBootInfoPublished) {
+        JsonDocument doc;
+        doc["reason"] = resetReasonString(esp_reset_reason());
+        doc["fw"] = mDeviceInfo.fwVersion;
+        doc["time"] = buildIso8601BootTime();
+        String json;
+        serializeJson(doc, json);
+        String topic = buildTopic("device/boot");
+        publish(topic.c_str(), json.c_str(), true);
+        mBootInfoPublished = true;
+    }
+
+    ESP_LOGI(TAG, "Discovery topics published (boot=%s)", mBootInfoPublished ? "yes" : "first");
+}
+
+void MqttPublisher::publishNetworkInfo() {
+    String nmeaHost = mDeviceInfo.hostname + ".local";
+
+    JsonDocument netDoc;
+    netDoc["hostname"] = mDeviceInfo.hostname;
+    netDoc["ipv4"] = WiFi.localIP().toString();
+    netDoc["mode"] = (WiFi.getMode() == WIFI_MODE_AP) ? "AP" : "STA";
+    netDoc["ssid"] = WiFi.SSID();
+    netDoc["nmea_port"] = 10110;
+    netDoc["nmea_mdns"] = "_nmea-0183._tcp";
+    netDoc["nmea_host"] = nmeaHost;
+
+    // Collect IPv6 addresses via thread-safe esp_netif API.
+    // The global address may not be ready on first connect (DAD pending) —
+    // the periodic re-publish in the task loop will pick it up once available.
+    JsonArray ipv6Arr = netDoc["ipv6"].to<JsonArray>();
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (netif) {
+        esp_ip6_addr_t addr6;
+        char buf[INET6_ADDRSTRLEN];
+        if (esp_netif_get_ip6_linklocal(netif, &addr6) == ESP_OK &&
+            inet_ntop(AF_INET6, &addr6, buf, sizeof(buf))) {
+            ipv6Arr.add(buf);
+        }
+        if (esp_netif_get_ip6_global(netif, &addr6) == ESP_OK &&
+            inet_ntop(AF_INET6, &addr6, buf, sizeof(buf))) {
+            ipv6Arr.add(buf);
+        }
+    }
+
+    unsigned int ipv6Count = ipv6Arr.size();
+    mLastIpv6Count = ipv6Count;
+
+    String netJson;
+    serializeJson(netDoc, netJson);
+    String topic = buildTopic("device/network");
+    publish(topic.c_str(), netJson.c_str(), true);
+    ESP_LOGI(TAG, "Network info published (ipv6 count: %u)", ipv6Count);
+}
+
+// ---------------------------------------------------------------------------
+// Periodic telemetry
+// ---------------------------------------------------------------------------
+
+void MqttPublisher::publishWifiRssi() {
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%d", static_cast<int>(WiFi.RSSI()));
+    String topic = buildTopic("wifi/rssi");
+    publish(topic.c_str(), buf, false);
+}
+
+void MqttPublisher::publishNmeaStats() {
+    if (!mDeviceInfo.nmeaServer) {
+        return;
+    }
+
+    JsonDocument doc;
+    doc["clients"] = mDeviceInfo.nmeaServer->getClientCount();
+    doc["max"] = mDeviceInfo.nmeaServer->getMaxClients();
+    doc["drops"] = static_cast<unsigned int>(mDeviceInfo.nmeaServer->getDropCount());
+    String json;
+    serializeJson(doc, json);
+    String topic = buildTopic("server/nmea");
+    publish(topic.c_str(), json.c_str(), false);
+}
+
+void MqttPublisher::publishSystemHealth() {
+    JsonDocument doc;
+    doc["heap_free"] = static_cast<unsigned int>(esp_get_free_heap_size());
+    doc["uptime_s"] = static_cast<unsigned long>(millis() / 1000);
+    String json;
+    serializeJson(doc, json);
+    String topic = buildTopic("system/health");
+    publish(topic.c_str(), json.c_str(), false);
+}
+
+// ---------------------------------------------------------------------------
+// FreeRTOS task
+// ---------------------------------------------------------------------------
+
+void MqttPublisher::publisherTask(void *pvParameters) {
+    auto *self = static_cast<MqttPublisher *>(pvParameters);
+    self->taskLoop();
+    vTaskDelete(nullptr);
+}
+
+void MqttPublisher::taskLoop() {
+    ESP_LOGI(TAG, "Publisher task started");
+    unsigned long lastDisconnectLog = 0;
+    while (true) {
+        loopClient();
+        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100))) {
+            if (mGpsHub) {
+                GPSData data = mGpsHub->getLatestData();
+                publishParsed(data);
+            }
+        }
+
+        // Periodic telemetry (non-blocking — only when connected)
+        if (isConnected()) {
+            unsigned long now = millis();
+            if (now - mLastRssiPublish > 30000) {
+                publishWifiRssi();
+                mLastRssiPublish = now;
+            }
+            if (now - mLastNmeaPublish > 10000) {
+                publishNmeaStats();
+                mLastNmeaPublish = now;
+            }
+            if (now - mLastHealthPublish > 60000) {
+                publishSystemHealth();
+                mLastHealthPublish = now;
+            }
+            if (now - mLastNetworkPublish > 30000) {
+                publishNetworkInfo();
+                mLastNetworkPublish = now;
+            }
+        }
+
+        // Auto-reconnect with backoff
+        if (!isConnected() && !mBroker.isEmpty()) {
+            unsigned long now = millis();
+            if (now - mLastReconnectAttempt > RECONNECT_INTERVAL_MS) {
+                ESP_LOGI(TAG, "Attempting MQTT reconnect to %s:%d...", mBroker.c_str(), mPort);
+                if (attemptConnect()) {
+                    ESP_LOGI(TAG, "MQTT reconnected to %s:%d", mBroker.c_str(), mPort);
+                    onMqttConnected();
+                }
+                mLastReconnectAttempt = now;
+            }
+            // Throttled disconnect log — once per 30s while not connected
+            if (now - lastDisconnectLog > 30000) {
+                ESP_LOGW(TAG, "MQTT disconnected");
+                lastDisconnectLog = now;
+            }
+        } else if (isConnected()) {
+            lastDisconnectLog = 0;
+        }
+    }
+}
+
+bool MqttPublisher::attemptConnect() {
+    if (!mMqttClient) {
+        return false;
+    }
+    if (!mBrokerUser.isEmpty()) {
+        return mMqttClient->connect(mClientId.c_str(), mBrokerUser.c_str(), mBrokerPass.c_str(),
+                                    mLwtTopic.c_str(), 0, true, "offline");
+    }
+    return mMqttClient->connect(mClientId.c_str(),
+                                mLwtTopic.c_str(), 0, true, "offline");
+}
+
+// ---------------------------------------------------------------------------
+// JSON serialisatie
+// ---------------------------------------------------------------------------
+
+String MqttPublisher::serializeGpsData(const GPSData &data) const {
+    JsonDocument doc;
+
+    // Fix type
+    const char *fixStr = "NONE";
+    switch (data.FixType) {
+        case GPSData::GpsFixType::D2:
+            fixStr = "2D";
+            break;
+        case GPSData::GpsFixType::D3:
+            fixStr = "3D";
+            break;
+        case GPSData::GpsFixType::NONE:
+        default:
+            break;
+    }
+    doc["fix"] = fixStr;
+
+    // Coordinates (6 decimalen via standaard ArduinoJson double serialisatie)
+    doc["lat"] = data.Latitude;
+    doc["lon"] = data.Longitude;
+    doc["alt"] = data.Altitude;
+    doc["sats"] = data.Satellites;
+    doc["hdop"] = data.Hdop;
+    doc["pdop"] = data.Pdop;
+    doc["vdop"] = data.Vdop;
+    doc["speed"] = data.SpeedKmh;
+    doc["course"] = data.CourseDeg;
+
+    // ISO 8601 UTC timestamp
+    char timeBuf[21];
+    snprintf(timeBuf, sizeof(timeBuf), "%04u-%02u-%02uT%02u:%02u:%02uZ",
+             data.Year, data.Month, data.Day,
+             data.Hour, data.Minute, data.Second);
+    doc["time"] = timeBuf;
+
+    String result;
+    serializeJson(doc, result);
+    return result;
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+String MqttPublisher::buildTopic(const char *suffix) const {
+    String topic = mTopicBase;
+    topic += "/";
+    topic += suffix;
+    return topic;
+}
+
+String MqttPublisher::buildHostname() const {
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    char suffix[7];
+    snprintf(suffix, sizeof(suffix), "%02X%02X%02X", mac[3], mac[4], mac[5]);
+    String lower = String(Version::Name);
+    lower.toLowerCase();
+    return lower + "-" + String(suffix);
+}

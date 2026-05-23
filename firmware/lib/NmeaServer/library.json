@@ -1,0 +1,6 @@
+{
+  "name": "NmeaServer",
+  "version": "1.0.0",
+  "description": "NMEA-0183 TCP server + mDNS advertisement",
+  "dependencies": []
+}

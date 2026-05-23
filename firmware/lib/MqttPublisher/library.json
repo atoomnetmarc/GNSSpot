@@ -1,0 +1,6 @@
+{
+  "name": "MqttPublisher",
+  "version": "1.0.0",
+  "description": "MQTT publisher — GNSS data via PubSubClient (NMEA raw + JSON parsed)",
+  "dependencies": []
+}

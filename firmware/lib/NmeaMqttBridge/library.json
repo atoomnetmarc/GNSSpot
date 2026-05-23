@@ -1,0 +1,6 @@
+{
+  "name": "NmeaMqttBridge",
+  "version": "1.0.0",
+  "description": "Bridge between NmeaDispatcher and IMqttPublisher — receives NMEA sentences and publishes raw to MQTT",
+  "dependencies": []
+}

@@ -1,0 +1,172 @@
+/**
+ * @file main.cpp
+ * @brief Application entry point — DI-wiring for all modules
+ *
+ * Initializes the custom config stack (AppConfig, WiFiManager, WebServer),
+ * GPS subsystem, and connects all modules via dependency injection.
+ *
+ * @copyright 2026 Marc Ketel
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <Arduino.h>
+#include <WiFi.h>
+#include <esp_log.h>
+
+#include "Version.h"
+
+// Custom Config Stack
+#include "AppConfig.h"
+#include "WebServer.h"
+#include "WiFiManager.h"
+
+// Eigen modules
+#include "GpsDataHub.h"
+#include "GpsParser.h"
+#include "MqttPublisher.h"
+#include "NmeaDispatcher.h"
+#include "NmeaMqttBridge.h"
+#include "NmeaRingBuffer.h"
+#include "NmeaServer.h"
+#include "StatusCollector.h"
+#include "TftDisplay.h"
+#include "TftStatus.h"
+
+static const char *TAG = "main";
+
+// --- Custom Config Stack ---
+static AppConfig appConfig;
+static WiFiManager wifiManager;
+static WebServer webServer;
+
+// --- GPS ---
+static GPSDataHub gpsHub;
+static NmeaRingBuffer nmeaRingbuffer;
+
+// --- TFT ---
+static TftDisplay display;
+
+// --- NMEA ---
+static NmeaDispatcher nmeaDispatcher;
+static NmeaServer nmeaServer;
+
+// --- MQTT ---
+static WiFiClient mqttWiFiClient;
+static PubSubClient mqttClient(mqttWiFiClient);
+static MqttPublisher mqttPub;
+static NmeaMqttBridge nmeaMqttBridge(mqttPub, appConfig.getMqttTopicBase());
+
+// --- StatusCollector (M5 — gathers data from four sources for TftStatus) ---
+static StatusCollector statusCollector(gpsHub, wifiManager, nmeaServer, mqttPub);
+
+// --- TftStatus (M2 — live data, owns FreeRTOS refresh task) ---
+static TftStatus statusScreen(display, statusCollector);
+
+// --- Setup ---
+void setup() {
+    Serial.begin(115200);
+    ESP_LOGI(TAG, "%s starting...", Version::Name);
+
+    // 1. Config laden (genereert OTA/AP password bij eerste boot)
+    appConfig.begin();
+    appConfig.loadAll();
+
+    // 2. Display
+    if (!display.begin()) {
+        ESP_LOGE(TAG, "Display init failed");
+    }
+    display.setBacklight(128);
+
+    // 3. WiFi — begin() registreert WiFi events
+    wifiManager.begin(appConfig, Version::Name);
+
+    // Start WiFi — connect of AP
+    const String ssid = appConfig.getWiFiSsid();
+    if (!ssid.isEmpty()) {
+        wifiManager.connect(ssid, appConfig.getWiFiPassword());
+    } else {
+        ESP_LOGI(TAG, "No stored SSID — starting AP mode");
+        wifiManager.startAP();
+    }
+
+    // 4. GPS
+    gpsHub.begin();
+    nmeaRingbuffer.begin();
+    assert(nmeaRingbuffer.isCreated());
+
+    static GPSParser::GpsTaskParams gpsParams(&gpsHub, &nmeaRingbuffer);
+    BaseType_t gpsRet = xTaskCreate(GPSParser::gpsTask, "gps", 4096, &gpsParams, 1, nullptr);
+    if (gpsRet != pdPASS) {
+        ESP_LOGE(TAG, "GPS task creation failed");
+    } else {
+        ESP_LOGI(TAG, "GPS task started");
+    }
+
+    // 5. NmeaDispatcher — registreer subscribers
+    nmeaDispatcher.begin(nmeaRingbuffer);
+    nmeaDispatcher.subscribe([&](const char *sentence) {
+        nmeaServer.onNmeaSentence(sentence);
+    });
+    nmeaDispatcher.subscribe([&](const char *sentence) {
+        nmeaMqttBridge.onNmeaSentence(sentence);
+    });
+
+    // 6. NmeaServer — initializes mutex + unique mDNS hostname (needed for MQTT DeviceInfo)
+    nmeaServer.begin(Version::Name);
+
+    // 7. MqttPublisher — begin() creeert FreeRTOS task + GPSDataHub subscription
+    {
+        DeviceInfo deviceInfo;
+        deviceInfo.hostname = nmeaServer.getHostname();
+        deviceInfo.fwVersion = Version::Number;
+        deviceInfo.fwBuildDate = Version::BuildDate;
+        deviceInfo.nmeaTcpEnabled = appConfig.getNmeaTcpEnabled();
+        deviceInfo.nmeaMdnsEnabled = appConfig.getNmeaMdnsEnabled();
+        deviceInfo.nmeaMqttEnabled = appConfig.getNmeaMqttEnabled();
+        deviceInfo.nmeaServer = &nmeaServer;
+        mqttPub.begin(mqttClient, appConfig.getMqttTopicBase(), gpsHub, deviceInfo);
+    }
+
+    // 8. WiFi callbacks — start/stop NMEA dispatcher + server, MQTT connect
+    wifiManager.onConnected([&]() {
+        // NMEA TCP server + mDNS
+        nmeaServer.setTcpEnabled(appConfig.getNmeaTcpEnabled());
+        nmeaServer.setMdnsEnabled(appConfig.getNmeaMdnsEnabled());
+        nmeaDispatcher.start();
+        nmeaServer.start();
+
+        // MQTT broker connect — MqttPublisher stores credentials for auto-reconnect
+        const String broker = appConfig.getMqttBroker();
+        if (!broker.isEmpty()) {
+            if (mqttPub.connect(broker, appConfig.getMqttPort(),
+                                appConfig.getMqttUser(), appConfig.getMqttPassword())) {
+                nmeaMqttBridge.setEnabled(appConfig.getNmeaMqttEnabled());
+            }
+        }
+    });
+    wifiManager.onDisconnected([&]() {
+        nmeaServer.stop();
+        nmeaDispatcher.stop();
+        // MQTT: MqttPublisher taskLoop() handles auto-reconnect when WiFi returns
+    });
+    wifiManager.onIPv6Ready([&]() {
+        nmeaServer.refreshMdns();
+        if (mqttPub.isConnected()) {
+            mqttPub.publishNetworkInfo();
+        }
+        ESP_LOGI(TAG, "IPv6 SLAAC complete — mDNS AAAA refresh + network re-publish");
+    });
+
+    // 8. WebServer + OTA + TFT screenshot + dox-free toggle (async, fire-and-forget)
+    webServer.begin(appConfig, wifiManager, &mqttPub, &display, &statusCollector);
+
+    // 9. TftStatus (M2 — live data, periodic refresh via FreeRTOS task)
+    statusScreen.begin();
+
+    ESP_LOGI(TAG, "Setup complete");
+}
+
+void loop() {
+    wifiManager.update(); // WiFi state machine + callbacks
+    // PubSubClient::loop() is now handled by MqttPublisher task (thread-safe)
+}

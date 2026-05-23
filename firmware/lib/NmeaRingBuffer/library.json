@@ -1,0 +1,6 @@
+{
+  "name": "NmeaRingBuffer",
+  "version": "1.0.0",
+  "description": "Thread-safe NMEA ringbuffer adapter over FreeRTOS ringbuf — encapsulates creation, send, receive, and drop counting",
+  "dependencies": []
+}
