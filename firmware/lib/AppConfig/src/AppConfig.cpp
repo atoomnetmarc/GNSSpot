@@ -46,6 +46,17 @@ void AppConfig::loadAll() {
         mPrefs.putString(KEY_MQTT_BASE, DEFAULT_MQTT_TOPIC_BASE);
     }
 
+    // Fallback position (for generated no-fix GGA/RMC)
+    if (!mPrefs.isKey(KEY_FB_LAT)) {
+        mPrefs.putString(KEY_FB_LAT, "");
+    }
+    if (!mPrefs.isKey(KEY_FB_LON)) {
+        mPrefs.putString(KEY_FB_LON, "");
+    }
+    if (!mPrefs.isKey(KEY_FB_ALT)) {
+        mPrefs.putString(KEY_FB_ALT, "0");
+    }
+
     // NMEA
     if (!mPrefs.isKey(KEY_NMEA_TCP)) {
         mPrefs.putBool(KEY_NMEA_TCP, DEFAULT_NMEA_TCP);
@@ -163,6 +174,35 @@ void AppConfig::setNmeaMqttEnabled(bool enabled) {
     mPrefs.putBool(KEY_NMEA_MQTT, enabled);
 }
 
+// --- Fallback Position ---
+
+double AppConfig::getFallbackLatitude() const {
+    String val = mPrefs.getString(KEY_FB_LAT, "");
+    return val.isEmpty() ? DEFAULT_FALLBACK_LAT : val.toDouble();
+}
+
+void AppConfig::setFallbackLatitude(double lat) {
+    mPrefs.putString(KEY_FB_LAT, String(lat, 6));
+}
+
+double AppConfig::getFallbackLongitude() const {
+    String val = mPrefs.getString(KEY_FB_LON, "");
+    return val.isEmpty() ? DEFAULT_FALLBACK_LON : val.toDouble();
+}
+
+void AppConfig::setFallbackLongitude(double lon) {
+    mPrefs.putString(KEY_FB_LON, String(lon, 6));
+}
+
+double AppConfig::getFallbackAltitude() const {
+    String val = mPrefs.getString(KEY_FB_ALT, "0");
+    return val.isEmpty() ? DEFAULT_FALLBACK_ALT : val.toDouble();
+}
+
+void AppConfig::setFallbackAltitude(double alt) {
+    mPrefs.putString(KEY_FB_ALT, String(alt, 1));
+}
+
 // --- System / AP ---
 
 String AppConfig::getApPassword() const {
@@ -215,6 +255,9 @@ String AppConfig::toJson() const {
     doc["nmea_tcp"] = getNmeaTcpEnabled();
     doc["nmea_mdns"] = getNmeaMdnsEnabled();
     doc["nmea_mqtt"] = getNmeaMqttEnabled();
+    doc["fallback_lat"] = getFallbackLatitude();
+    doc["fallback_lon"] = getFallbackLongitude();
+    doc["fallback_alt"] = getFallbackAltitude();
     doc["ap_password"] = "";
 
     String result;
@@ -259,6 +302,15 @@ bool AppConfig::fromJson(const String &json) {
     }
     if (doc["nmea_mqtt"].is<bool>()) {
         setNmeaMqttEnabled(doc["nmea_mqtt"].as<bool>());
+    }
+    if (!doc["fallback_lat"].isNull()) {
+        setFallbackLatitude(doc["fallback_lat"].as<double>());
+    }
+    if (!doc["fallback_lon"].isNull()) {
+        setFallbackLongitude(doc["fallback_lon"].as<double>());
+    }
+    if (!doc["fallback_alt"].isNull()) {
+        setFallbackAltitude(doc["fallback_alt"].as<double>());
     }
     if (doc["ap_password"].is<const char *>() && doc["ap_password"].as<String>().length() > 0) {
         setApPassword(doc["ap_password"].as<String>());

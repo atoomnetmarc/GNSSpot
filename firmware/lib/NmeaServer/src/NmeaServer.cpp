@@ -16,6 +16,7 @@
 
 #include <ESPmDNS.h>
 #include <arpa/inet.h>
+#include <cmath>
 #include <errno.h>
 #include <esp_log.h>
 #include <esp_mac.h>
@@ -25,6 +26,7 @@
 #include <netinet/tcp.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 static const char *TAG = "NmeaServer";
@@ -166,6 +168,122 @@ bool NmeaServer::isTcpEnabled() const {
 
 bool NmeaServer::isMdnsEnabled() const {
     return mMdnsEnabled;
+}
+
+// ---------------------------------------------------------------------------
+// Fallback position
+// ---------------------------------------------------------------------------
+
+void NmeaServer::setFallbackPosition(double lat, double lon, double alt) {
+    mFbLat = lat;
+    mFbLon = lon;
+    mFbAlt = alt;
+
+    if (hasFallbackPosition()) {
+        ESP_LOGI(TAG, "Fallback position set: %.6f, %.6f, %.1fm", lat, lon, alt);
+    } else {
+        ESP_LOGI(TAG, "Fallback position cleared");
+    }
+}
+
+void NmeaServer::setSystemTime(time_t t) {
+    if (t == mSystemTime) {
+        return; // no change — suppress log spam
+    }
+    mSystemTime = t;
+    if (t > 0) {
+        ESP_LOGI(TAG, "System time set for fallback NMEA: %lld", (long long)t);
+    } else {
+        ESP_LOGI(TAG, "System time cleared — using hardcoded NMEA time");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// NMEA sentence generation (fallback, no-fix)
+// ---------------------------------------------------------------------------
+
+/// Convert decimal degrees to NMEA ddmm.mmmmm or dddmm.mmmmm format
+/// @param deg   decimal degrees
+/// @param buf   output buffer (min 14 chars)
+/// @param lon   true = longitude format (dddmm.mmmmm), false = latitude (ddmm.mmmmm)
+static void decimalToNmeaCoord(double deg, char *buf, bool lon) {
+    double absDeg = std::fabs(deg);
+    double minutes = (absDeg - std::floor(absDeg)) * 60.0;
+    int degrees = static_cast<int>(std::floor(absDeg));
+
+    if (lon) {
+        snprintf(buf, 14, "%03d%08.5f", degrees, minutes);
+    } else {
+        snprintf(buf, 13, "%02d%08.5f", degrees, minutes);
+    }
+}
+
+String NmeaServer::nmeaChecksum(const char *sentence) {
+    uint8_t cs = 0;
+    for (const char *p = sentence + 1; *p && *p != '*'; p++) {
+        cs ^= static_cast<uint8_t>(*p);
+    }
+    char buf[4];
+    snprintf(buf, sizeof(buf), "%02X", cs);
+    return String(buf);
+}
+
+String NmeaServer::generateFallbackGga() const {
+    // $GPGGA,hhmmss.ss,ddmm.mmmmm,N,dddmm.mmmmm,E,1,12,0.9,alt,M,46.9,M,,*HH
+    char latBuf[14], lonBuf[14];
+    decimalToNmeaCoord(mFbLat, latBuf, false);
+    decimalToNmeaCoord(mFbLon, lonBuf, true);
+
+    // Use NTP time if available, else hardcoded 000000.000
+    char timeStr[12] = "000000.000";
+    if (mSystemTime > 0) {
+        struct tm *utc = gmtime(&mSystemTime);
+        snprintf(timeStr, sizeof(timeStr), "%02d%02d%02d.000",
+                 utc->tm_hour, utc->tm_min, utc->tm_sec);
+    }
+
+    char sentence[128];
+    int altInt = static_cast<int>(std::round(mFbAlt));
+    snprintf(sentence, sizeof(sentence),
+             "$GPGGA,%s,%s,%c,%s,%c,1,12,0.9,%d,M,46.9,M,,",
+             timeStr,
+             latBuf, (mFbLat >= 0 ? 'N' : 'S'),
+             lonBuf, (mFbLon >= 0 ? 'E' : 'W'),
+             altInt);
+
+    String cs = nmeaChecksum(sentence);
+    String result = String(sentence) + "*" + cs + "\r\n";
+    return result;
+}
+
+String NmeaServer::generateFallbackRmc() const {
+    // $GPRMC,hhmmss.ss,A,ddmm.mmmmm,N,dddmm.mmmmm,E,0.0,0.0,ddmmyy,,*HH
+    char latBuf[14], lonBuf[14];
+    decimalToNmeaCoord(mFbLat, latBuf, false);
+    decimalToNmeaCoord(mFbLon, lonBuf, true);
+
+    // Use NTP time if available, else hardcoded 000000.000 / 010180
+    char timeStr[12] = "000000.000";
+    char dateStr[8] = "010180";
+    if (mSystemTime > 0) {
+        struct tm *utc = gmtime(&mSystemTime);
+        snprintf(timeStr, sizeof(timeStr), "%02d%02d%02d.000",
+                 utc->tm_hour, utc->tm_min, utc->tm_sec);
+        snprintf(dateStr, sizeof(dateStr), "%02d%02d%02d",
+                 utc->tm_mday, utc->tm_mon + 1, utc->tm_year % 100);
+    }
+
+    char sentence[128];
+    snprintf(sentence, sizeof(sentence),
+             "$GPRMC,%s,A,%s,%c,%s,%c,0.0,0.0,%s,,",
+             timeStr,
+             latBuf, (mFbLat >= 0 ? 'N' : 'S'),
+             lonBuf, (mFbLon >= 0 ? 'E' : 'W'),
+             dateStr);
+
+    String cs = nmeaChecksum(sentence);
+    String result = String(sentence) + "*" + cs + "\r\n";
+    return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -428,26 +546,42 @@ void NmeaServer::acceptClient() {
 // ---------------------------------------------------------------------------
 
 void NmeaServer::sendWelcomeMessage(int clientSock) {
-    // Future seam: when mLastGga/mLastRmc are empty (no GPS fix ever received),
-    // generate synthetic no-fix GGA/RMC sentences here from GPSDataHub snapshot
-    // or a fixed reference position.
-    //
-    // For now, simply send whatever we have cached — if both are empty the
-    // client waits for the next live sentence (same behavior as before caching).
+    // Priority 1: last valid-fix GGA/RMC from live GPS
+    bool hasCachedGga = !mLastGga.isEmpty();
+    bool hasCachedRmc = !mLastRmc.isEmpty();
 
-    if (!mLastGga.isEmpty()) {
+    if (hasCachedGga) {
         ssize_t sent = send(clientSock, mLastGga.c_str(), mLastGga.length(), 0);
         if (sent < 0 && (errno == ECONNRESET || errno == EPIPE || errno == ENOTCONN)) {
             ESP_LOGI(TAG, "Welcome GGA send failed fd=%d errno=%d — client already gone",
                      clientSock, errno);
+            return; // client gone, don't try RMC
         }
     }
 
-    if (!mLastRmc.isEmpty()) {
+    if (hasCachedRmc) {
         ssize_t sent = send(clientSock, mLastRmc.c_str(), mLastRmc.length(), 0);
         if (sent < 0 && (errno == ECONNRESET || errno == EPIPE || errno == ENOTCONN)) {
             ESP_LOGI(TAG, "Welcome RMC send failed fd=%d errno=%d — client already gone",
                      clientSock, errno);
+        }
+        return;
+    }
+
+    // Priority 2: no live fix ever received — generate no-fix NMEA from
+    // fallback reference position if configured (non-zero coordinates)
+    if (!hasCachedGga && !hasCachedRmc && hasFallbackPosition()) {
+        String fbGga = generateFallbackGga();
+        ssize_t sent = send(clientSock, fbGga.c_str(), fbGga.length(), 0);
+        if (sent < 0 && (errno == ECONNRESET || errno == EPIPE || errno == ENOTCONN)) {
+            ESP_LOGI(TAG, "Fallback GGA send failed fd=%d errno=%d", clientSock, errno);
+            return;
+        }
+
+        String fbRmc = generateFallbackRmc();
+        sent = send(clientSock, fbRmc.c_str(), fbRmc.length(), 0);
+        if (sent < 0 && (errno == ECONNRESET || errno == EPIPE || errno == ENOTCONN)) {
+            ESP_LOGI(TAG, "Fallback RMC send failed fd=%d errno=%d", clientSock, errno);
         }
     }
 }

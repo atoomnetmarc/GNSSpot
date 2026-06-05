@@ -51,6 +51,14 @@ public:
     bool getNmeaMqttEnabled() const;
     void setNmeaMqttEnabled(bool enabled);
 
+    // --- Fallback Position (for generated no-fix GGA/RMC) ---
+    double getFallbackLatitude() const;
+    void setFallbackLatitude(double lat);
+    double getFallbackLongitude() const;
+    void setFallbackLongitude(double lon);
+    double getFallbackAltitude() const;
+    void setFallbackAltitude(double alt);
+
     // --- System / AP ---
     String getApPassword() const;
     void setApPassword(const String &password);
@@ -77,6 +85,9 @@ private:
     static constexpr bool DEFAULT_NMEA_TCP = true;
     static constexpr bool DEFAULT_NMEA_MDNS = true;
     static constexpr bool DEFAULT_NMEA_MQTT = true;
+    static constexpr double DEFAULT_FALLBACK_LAT = 0.0;
+    static constexpr double DEFAULT_FALLBACK_LON = 0.0;
+    static constexpr double DEFAULT_FALLBACK_ALT = 0.0;
     static constexpr const char *DEFAULT_AP_PASSWORD = "";
 
     // --- NVS Keys (max 15 chars for ESP32 Preferences) ---
@@ -90,6 +101,9 @@ private:
     static constexpr const char *KEY_NMEA_TCP = "nmea_tcp";
     static constexpr const char *KEY_NMEA_MDNS = "nmea_mdns";
     static constexpr const char *KEY_NMEA_MQTT = "nmea_mqtt";
+    static constexpr const char *KEY_FB_LAT = "fb_lat";
+    static constexpr const char *KEY_FB_LON = "fb_lon";
+    static constexpr const char *KEY_FB_ALT = "fb_alt";
     static constexpr const char *KEY_AP_PASS = "ap_pass";
     static constexpr const char *KEY_FIRST_BOOT = "first_boot";
 };

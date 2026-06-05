@@ -75,43 +75,47 @@ void WebServer::setupRoutes() {
         request->send(200, "application/json", json);
     });
 
-    mServer->on("/api/doxfree", HTTP_POST, [this](AsyncWebServerRequest *request) {}, nullptr, [this](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t /*index*/, size_t /*total*/) {
+    mServer->on("/api/doxfree", HTTP_POST, [this](AsyncWebServerRequest *request) {
+        // Request handler: send deferred response from body handler
+        String resp = "{\"enabled\":";
+        resp += mDoxFreeEnabled ? "true" : "false";
+        resp += "}";
+        request->send(200, "application/json", resp); }, nullptr, [this](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t /*index*/, size_t /*total*/) {
+        // Body handler: parse and apply, store result for request handler
         String body;
         body.reserve(len);
         for (size_t i = 0; i < len; i++) {
             body += static_cast<char>(data[i]);
         }
-        // Parse {"enabled": true/false}
         bool enabled = body.indexOf("true") > 0;
         if (mStatusCollector) {
             mStatusCollector->setDoxFreeEnabled(enabled);
         }
-        String resp = "{\"enabled\":";
-        resp += enabled ? "true" : "false";
-        resp += "}";
-        request->send(200, "application/json", resp); });
+        mDoxFreeEnabled = enabled; });
 
-    mServer->on("/api/config", HTTP_POST, [this](AsyncWebServerRequest *request) {}, nullptr, [this](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t /*index*/, size_t /*total*/) {
-                    // Read body
-                    String body;
-                    body.reserve(len);
-                    for (size_t i = 0; i < len; i++) {
-                        body += static_cast<char>(data[i]);
-                    }
-                    // Parse and apply
-                    if (mConfig->fromJson(body)) {
-                        ESP_LOGI(TAG, "Config saved via API");
-                        // Update MQTT topic base live (MqttPublisher holds its own copy)
-                        if (mMqttPub) {
-                            mMqttPub->setTopicBase(mConfig->getMqttTopicBase());
-                        }
-                        // If WiFi credentials changed, update WiFiManager
-                        mWiFi->connect();
-                        String newConfig = mConfig->toJson();
-                        request->send(200, "application/json", newConfig);
-                    } else {
-                        request->send(400, "application/json", "{\"error\":\"Invalid JSON\"}");
-                    } });
+    mServer->on("/api/config", HTTP_POST, [this](AsyncWebServerRequest *request) {
+        // Request handler: send deferred response after body handler ran
+        if (mConfigSaveSuccess) {
+            String newConfig = mConfig->toJson();
+            request->send(200, "application/json", newConfig);
+        } else {
+            request->send(400, "application/json", "{\"error\":\"Invalid JSON\"}");
+        } }, nullptr, [this](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t /*index*/, size_t /*total*/) {
+        // Body handler: parse and apply config, store result for request handler
+        (void)request; // request->send() must NOT be called here
+        String body;
+        body.reserve(len);
+        for (size_t i = 0; i < len; i++) {
+            body += static_cast<char>(data[i]);
+        }
+        mConfigSaveSuccess = mConfig->fromJson(body);
+        if (mConfigSaveSuccess) {
+            ESP_LOGI(TAG, "Config saved via API");
+            // WiFi/MQTT changes are persisted to NVS and take effect after reboot.
+            // Do NOT call WiFi.connect() or MQTT operations here — the body
+            // handler runs in the async TCP task context and touching lwIP state
+            // while the HTTP response is still being flushed causes crashes.
+        } });
 
     mServer->on("/api/status", HTTP_GET, [this](AsyncWebServerRequest *request) {
         handleApiStatus(request);

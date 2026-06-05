@@ -89,6 +89,14 @@
                     <span class="slider"></span>
                 </label>
             </div>
+            <h3>Fallback Position</h3>
+            <p class="hint">Sent to new TCP clients when no GPS fix is available</p>
+            <label>Latitude (decimal)</label>
+            <input type="number" step="any" id="cfg-fallback_lat" placeholder="e.g. 52.123456">
+            <label>Longitude (decimal)</label>
+            <input type="number" step="any" id="cfg-fallback_lon" placeholder="e.g. 4.567890">
+            <label>Altitude (meters)</label>
+            <input type="number" step="0.1" id="cfg-fallback_alt" placeholder="e.g. 42.0">
             <button class="btn primary" id="btn-save-nmea">Save NMEA</button>
         </section>
 

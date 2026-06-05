@@ -44,12 +44,18 @@ private:
     TftDisplay *mDisplay = nullptr;
     StatusCollector *mStatusCollector = nullptr;
 
+    // Deferred response state for POST body handlers
+    bool mConfigSaveSuccess = false;
+    bool mDoxFreeEnabled = false;
+
     void setupRoutes();
     void handleApiConfig(AsyncWebServerRequest *request);
+    void handleApiConfigSave(AsyncWebServerRequest *request, uint8_t *data, size_t len);
     void handleApiStatus(AsyncWebServerRequest *request);
     void handleApiReboot(AsyncWebServerRequest *request);
     void handleApiReset(AsyncWebServerRequest *request);
     void handleApiScreenshot(AsyncWebServerRequest *request);
+    void handleApiDoxFree(AsyncWebServerRequest *request, uint8_t *data, size_t len);
     void handleRoot(AsyncWebServerRequest *request);
     void handleNotFound(AsyncWebServerRequest *request);
     void handleFirmwareBody(AsyncWebServerRequest *request,

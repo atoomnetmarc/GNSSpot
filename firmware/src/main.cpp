@@ -12,6 +12,8 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_log.h>
+#include <esp_sntp.h>
+#include <time.h>
 
 #include "Version.h"
 
@@ -33,6 +35,38 @@
 #include "TftStatus.h"
 
 static const char *TAG = "main";
+
+// NTP sync — once per 24h, time forwarded to NmeaServer for fallback sentences
+static constexpr unsigned long NTP_SYNC_INTERVAL_MS = 24UL * 3600UL * 1000UL;
+static unsigned long lastNtpSyncMs = 0;
+static bool ntpSynced = false;
+
+static void syncNtpIfNeeded(NmeaServer &nmeaServer) {
+    unsigned long now = millis();
+
+    // Wait for SNTP to complete
+    if (!ntpSynced) {
+        if (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
+            ntpSynced = true;
+            lastNtpSyncMs = now;
+            time_t t = time(nullptr);
+            nmeaServer.setSystemTime(t);
+            struct tm *utc = gmtime(&t);
+            ESP_LOGI(TAG, "NTP synced — system time: %04d-%02d-%02dT%02d:%02d:%02dZ",
+                     utc->tm_year + 1900, utc->tm_mon + 1, utc->tm_mday,
+                     utc->tm_hour, utc->tm_min, utc->tm_sec);
+        }
+        return;
+    }
+
+    // Periodic NTP re-sync every 24h
+    if (now - lastNtpSyncMs >= NTP_SYNC_INTERVAL_MS) {
+        ESP_LOGI(TAG, "Scheduling NTP re-sync...");
+        sntp_restart();
+        ntpSynced = false;
+        lastNtpSyncMs = now;
+    }
+}
 
 // --- Custom Config Stack ---
 static AppConfig appConfig;
@@ -113,6 +147,10 @@ void setup() {
 
     // 6. NmeaServer — initializes mutex + unique mDNS hostname (needed for MQTT DeviceInfo)
     nmeaServer.begin(Version::Name);
+    nmeaServer.setFallbackPosition(
+        appConfig.getFallbackLatitude(),
+        appConfig.getFallbackLongitude(),
+        appConfig.getFallbackAltitude());
 
     // 7. MqttPublisher — begin() creeert FreeRTOS task + GPSDataHub subscription
     {
@@ -129,6 +167,10 @@ void setup() {
 
     // 8. WiFi callbacks — start/stop NMEA dispatcher + server, MQTT connect
     wifiManager.onConnected([&]() {
+        // Start NTP sync for fallback NMEA time
+        configTzTime("UTC", "pool.ntp.org", "time.nist.gov");
+        ESP_LOGI(TAG, "NTP sync started");
+
         // NMEA TCP server + mDNS
         nmeaServer.setTcpEnabled(appConfig.getNmeaTcpEnabled());
         nmeaServer.setMdnsEnabled(appConfig.getNmeaMdnsEnabled());
@@ -168,5 +210,6 @@ void setup() {
 
 void loop() {
     wifiManager.update(); // WiFi state machine + callbacks
+    syncNtpIfNeeded(nmeaServer);
     // PubSubClient::loop() is now handled by MqttPublisher task (thread-safe)
 }
