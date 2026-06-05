@@ -59,7 +59,7 @@
 | Library | Purpose |
 |---------|---------|
 | `AppConfig` | NVS-backed persistent configuration |
-| `WiFiManager` | WiFi AP+STA dual-mode, multi-callback observer |
+| `WiFiManager` | WiFi AP+STA dual-mode, poll-based state machine + callback observer |
 | `WebServer` | REST API + firmware OTA upload |
 | `GpsParser` | Serial2 NMEA reading, TinyGPS++ parsing, PPS clock sync |
 | `GpsDataAssembler` | Pure function — extracts `GPSData` from `TinyGPSPlus` (host-testable) |
@@ -117,7 +117,8 @@ WiFiManager
 ## Key Design Decisions
 
 - **No dynamic allocation during operation**: All module instances are static globals
-- **Callback-based WiFi integration**: WiFiManager fires `std::function` callbacks on state changes
+- **Poll-based WiFi state machine**: WiFiManager polls `WiFi.status()` in `update()` with connection timeout (15s), explicit `WiFi.disconnect()` before retry, exponential backoff (5s→60s), and delayed AP fallback after 2 failed cycles. No dependency on Arduino WiFi events.
+- **Callback-based WiFi integration**: WiFiManager fires `std::function` callbacks on state changes (preserved from poll-based engine)
 - **Pub/sub for GPS data**: GPSDataHub decouples GPS parser from consumers via FreeRTOS task notification
 - **Ringbuffer for NMEA**: Lock-free IPC between GPS task and NMEA dispatcher, encapsulated in `NmeaRingBuffer`
 - **IMqttPublisher interface**: Enables mock-based testing — two real adapters (`MqttPublisher` for JSON, `NmeaMqttBridge` for raw NMEA)

@@ -1,6 +1,6 @@
 /**
  * @file WiFiManager.cpp
- * @brief WiFi connection manager — implementation
+ * @brief Poll-based WiFi connection manager — implementation
  *
  * @copyright 2026 Marc Ketel
  * SPDX-License-Identifier: Apache-2.0
@@ -40,23 +40,60 @@ void WiFiManager::onIPv6Ready(WiFiCallback cb) {
 void WiFiManager::begin(AppConfig &config, const String &appName) {
     mConfig = &config;
     mAppName = appName;
-
-    // Register WiFi event handler
-    WiFi.onEvent([this](WiFiEvent_t event, WiFiEventInfo_t /*info*/) {
-        handleWiFiEvent(event);
-    });
-
-    ESP_LOGI(TAG, "WiFiManager initialized for '%s'", appName.c_str());
+    // No WiFi.onEvent() — poll-based only, no event dependency
+    ESP_LOGI(TAG, "WiFiManager initialized for '%s' (poll-based)", appName.c_str());
 }
 
 void WiFiManager::update() {
-    // Handle reconnection attempts
-    if (mState == WiFiState::Disconnected || mState == WiFiState::Reconnecting) {
-        unsigned long now = millis();
-        if (now - mLastReconnectMs >= RECONNECT_INTERVAL_MS) {
-            handleReconnecting();
-            mLastReconnectMs = now;
-        }
+    wl_status_t status = WiFi.status();
+
+    switch (mState) {
+        case WiFiState::Disconnected: {
+            // Auto-start connection if credentials exist
+            if (!mConfig->getWiFiSsid().isEmpty()) {
+                ESP_LOGI(TAG, "Auto-connecting to stored SSID: %s",
+                         mConfig->getWiFiSsid().c_str());
+                startConnection();
+            }
+        } break;
+
+        case WiFiState::Connecting: {
+            if (status == WL_CONNECTED) {
+                onStaConnected();
+            } else if (millis() - mConnStartMs >= CONNECT_TIMEOUT_MS) {
+                ESP_LOGW(TAG, "Connection timeout (%lums)", CONNECT_TIMEOUT_MS);
+                WiFi.disconnect(true);
+                handleConnectFailure();
+            }
+        } break;
+
+        case WiFiState::Connected: {
+            if (status != WL_CONNECTED) {
+                ESP_LOGI(TAG, "STA disconnected (status=%d)", static_cast<int>(status));
+                fireCallbacks(mOnDisconnectedCallbacks);
+                mIPv6Fired = false;
+                // Reset for fresh reconnect cycle
+                mRetryCount = 0;
+                mFailedCycles = 0;
+                mCurrentBackoff = BACKOFF_INITIAL_MS;
+                setState(WiFiState::Connecting);
+                mConnStartMs = millis();
+                startConnection();
+            } else if (!mIPv6Fired) {
+                checkIPv6();
+            }
+        } break;
+
+        case WiFiState::Reconnecting: {
+            if (millis() - mReconnectDelayStartMs >= mCurrentBackoff) {
+                ESP_LOGI(TAG, "Retry delay expired (%lums), reconnecting...", mCurrentBackoff);
+                startConnection();
+            }
+        } break;
+
+        case WiFiState::APMode:
+            // Nothing to poll — AP is running statically
+            break;
     }
 }
 
@@ -69,17 +106,19 @@ bool WiFiManager::connect(const String &ssid, const String &password) {
     mConfig->setWiFiSsid(ssid);
     mConfig->setWiFiPassword(password);
 
+    // Clean disconnect first
     if (WiFi.status() == WL_CONNECTED) {
-        WiFi.disconnect();
+        WiFi.disconnect(true);
         delay(100);
     }
 
-    WiFi.mode(WIFI_STA);
-    WiFi.setHostname(buildStaHostname().c_str());
-    WiFi.begin(ssid.c_str(), password.c_str());
-    setState(WiFiState::Connecting);
-    mLastReconnectMs = millis();
+    // Reset cycle counters — fresh start
+    mRetryCount = 0;
+    mFailedCycles = 0;
+    mCurrentBackoff = BACKOFF_INITIAL_MS;
+    mIPv6Fired = false;
 
+    startConnection();
     return true;
 }
 
@@ -93,24 +132,43 @@ bool WiFiManager::connect() {
     }
 
     ESP_LOGI(TAG, "Reconnecting to stored SSID: %s", ssid.c_str());
-    WiFi.mode(WIFI_STA);
-    WiFi.setHostname(buildStaHostname().c_str());
-    WiFi.begin(ssid.c_str(), password.c_str());
-    setState(WiFiState::Connecting);
+
+    // Clean disconnect first
+    if (WiFi.status() == WL_CONNECTED) {
+        WiFi.disconnect(true);
+        delay(100);
+    }
+
+    // Reset cycle counters
+    mRetryCount = 0;
+    mFailedCycles = 0;
+    mCurrentBackoff = BACKOFF_INITIAL_MS;
+    mIPv6Fired = false;
+
+    startConnection();
     return true;
 }
 
 void WiFiManager::disconnect() {
     ESP_LOGI(TAG, "Disconnecting...");
     WiFi.disconnect(true);
+    if (mAPActive) {
+        stopAPMode();
+    }
+    mRetryCount = 0;
+    mFailedCycles = 0;
+    mCurrentBackoff = BACKOFF_INITIAL_MS;
+    mIPv6Fired = false;
     setState(WiFiState::Disconnected);
 }
 
 void WiFiManager::startAP() {
     startAPMode();
+    mAPFallback = false; // explicit, not auto-fallback
 }
 
 void WiFiManager::reconnect() {
+    disconnect();
     connect();
 }
 
@@ -125,11 +183,11 @@ bool WiFiManager::isConnected() const {
 }
 
 bool WiFiManager::isAPMode() const {
-    return mState == WiFiState::APMode;
+    return mAPActive;
 }
 
 String WiFiManager::getLocalIP() const {
-    if (mState == WiFiState::APMode) {
+    if (mAPActive && mState != WiFiState::Connected) {
         return WiFi.softAPIP().toString();
     }
     return WiFi.localIP().toString();
@@ -209,87 +267,107 @@ void WiFiManager::fireCallbacks(const std::vector<WiFiCallback> &callbacks) {
     }
 }
 
-void WiFiManager::handleWiFiEvent(WiFiEvent_t event) {
-    switch (event) {
-        case ARDUINO_EVENT_WIFI_STA_GOT_IP: {
-            int rssi = WiFi.RSSI();
-            ESP_LOGI(TAG, "STA got IP: %s  RSSI: %d dBm", WiFi.localIP().toString().c_str(), rssi);
-            esp_wifi_set_ps(WIFI_PS_NONE);
+void WiFiManager::startConnection() {
+    // Always clean up before starting — prevents stuck states
+    WiFi.disconnect(true);
+    esp_wifi_set_ps(WIFI_PS_NONE);
+    WiFi.mode(WIFI_STA);
+    WiFi.setHostname(buildStaHostname().c_str());
+    WiFi.begin(mConfig->getWiFiSsid().c_str(), mConfig->getWiFiPassword().c_str());
 
-            // Enable IPv6 link-local + trigger SLAAC on STA netif
-            esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-            if (netif) {
-                if (esp_netif_create_ip6_linklocal(netif) == ESP_OK) {
-                    ESP_LOGI(TAG, "IPv6 link-local created, SLAAC pending");
-                } else {
-                    ESP_LOGW(TAG, "esp_netif_create_ip6_linklocal failed");
-                }
-            }
-
-            setState(WiFiState::Connected);
-            fireCallbacks(mOnConnectedCallbacks);
-            // Stop AP if it was running
-            if (WiFi.getMode() == WIFI_MODE_APSTA) {
-                stopAPMode();
-            }
-        } break;
-
-        case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
-            ESP_LOGI(TAG, "STA disconnected");
-            if (mState == WiFiState::Connected) {
-                fireCallbacks(mOnDisconnectedCallbacks);
-            }
-            // Start AP for fallback (startAPMode manages state)
-            startAPMode();
-            break;
-
-        case ARDUINO_EVENT_WIFI_AP_START:
-            ESP_LOGI(TAG, "AP started: %s", getAPSSID().c_str());
-            esp_wifi_set_ps(WIFI_PS_NONE);
-            break;
-
-        case ARDUINO_EVENT_WIFI_STA_CONNECTED:
-            ESP_LOGI(TAG, "STA connected to AP (waiting for IP)");
-            break;
-
-        case ARDUINO_EVENT_WIFI_STA_GOT_IP6:
-            ESP_LOGI(TAG, "STA got IPv6 (SLAAC complete)");
-            fireCallbacks(mOnIPv6Callbacks);
-            break;
-
-        default:
-            break;
-    }
+    mConnStartMs = millis();
+    setState(WiFiState::Connecting);
+    ESP_LOGI(TAG, "WiFi.begin() called for '%s'", mConfig->getWiFiSsid().c_str());
 }
 
-void WiFiManager::handleConnecting() {
-    // Check if connection was established
-    if (WiFi.status() == WL_CONNECTED && mState == WiFiState::Connecting) {
-        setState(WiFiState::Connected);
-        fireCallbacks(mOnConnectedCallbacks);
+void WiFiManager::onStaConnected() {
+    int rssi = WiFi.RSSI();
+    ESP_LOGI(TAG, "STA got IP: %s  RSSI: %d dBm", WiFi.localIP().toString().c_str(), rssi);
+    esp_wifi_set_ps(WIFI_PS_NONE);
+
+    // Enable IPv6 link-local + trigger SLAAC
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (netif) {
+        if (esp_netif_create_ip6_linklocal(netif) == ESP_OK) {
+            ESP_LOGI(TAG, "IPv6 link-local created, SLAAC pending");
+            mIPv6PollStartMs = millis();
+        } else {
+            ESP_LOGW(TAG, "esp_netif_create_ip6_linklocal failed");
+            mIPv6Fired = true; // give up on IPv6
+        }
+    }
+
+    // Reset cycle counters on successful connection
+    mRetryCount = 0;
+    mFailedCycles = 0;
+    mCurrentBackoff = BACKOFF_INITIAL_MS;
+
+    setState(WiFiState::Connected);
+    fireCallbacks(mOnConnectedCallbacks);
+
+    // Stop AP if it was auto-started as fallback
+    if (mAPActive && mAPFallback) {
         stopAPMode();
     }
 }
 
-void WiFiManager::handleReconnecting() {
-    if (mConfig->getWiFiSsid().isEmpty()) {
-        return; // No credentials to reconnect with
+void WiFiManager::handleConnectFailure() {
+    mRetryCount++;
+
+    if (mRetryCount < MAX_RETRIES) {
+        // Within-cycle retry with exponential backoff
+        mCurrentBackoff = (mCurrentBackoff == 0)
+                              ? BACKOFF_INITIAL_MS
+                              : std::min(mCurrentBackoff * 2, BACKOFF_MAX_MS);
+        ESP_LOGI(TAG, "Retry %u/%u — waiting %lums",
+                 mRetryCount, MAX_RETRIES, mCurrentBackoff);
+        mReconnectDelayStartMs = millis();
+        setState(WiFiState::Reconnecting);
+    } else {
+        // Cycle exhausted
+        mFailedCycles++;
+        mRetryCount = 0;
+        mCurrentBackoff = BACKOFF_MAX_MS;
+
+        ESP_LOGW(TAG, "Connect cycle %u failed — waiting %lums before next cycle",
+                 mFailedCycles, mCurrentBackoff);
+
+        // AP fallback after N failed cycles
+        if (mFailedCycles >= AP_FALLBACK_CYCLES && !mAPActive) {
+            ESP_LOGW(TAG, "AP fallback triggered after %u failed cycles", mFailedCycles);
+            startAPMode();
+            mAPFallback = true;
+        }
+
+        mReconnectDelayStartMs = millis();
+        setState(WiFiState::Reconnecting);
+    }
+}
+
+void WiFiManager::checkIPv6() {
+    if (millis() - mIPv6PollStartMs >= IPV6_POLL_TIMEOUT_MS) {
+        ESP_LOGW(TAG, "IPv6 SLAAC timeout — giving up");
+        mIPv6Fired = true;
+        return;
     }
 
-    if (WiFi.status() == WL_CONNECTED) {
-        return; // Already connected
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (!netif) {
+        mIPv6Fired = true;
+        return;
     }
 
-    ESP_LOGI(TAG, "Attempting reconnect...");
-    WiFi.setHostname(buildStaHostname().c_str());
-    WiFi.begin(mConfig->getWiFiSsid().c_str(), mConfig->getWiFiPassword().c_str());
-    setState(WiFiState::Reconnecting);
+    esp_ip6_addr_t addr;
+    if (esp_netif_get_ip6_global(netif, &addr) == ESP_OK) {
+        ESP_LOGI(TAG, "IPv6 SLAAC complete");
+        mIPv6Fired = true;
+        fireCallbacks(mOnIPv6Callbacks);
+    }
 }
 
 void WiFiManager::startAPMode() {
-    if (WiFi.getMode() == WIFI_MODE_AP || WiFi.getMode() == WIFI_MODE_APSTA) {
-        setState(WiFiState::APMode); // AP already running, ensure state is correct
-        return;
+    if (mAPActive) {
+        return; // Already running
     }
 
     String apSsid = getAPSSID();
@@ -298,23 +376,37 @@ void WiFiManager::startAPMode() {
     ESP_LOGI(TAG, "Starting AP: %s", apSsid.c_str());
 
     if (WiFi.getMode() == WIFI_MODE_STA) {
-        // Already in STA mode, add AP
         WiFi.mode(WIFI_AP_STA);
     } else {
         WiFi.mode(WIFI_AP_STA);
     }
 
-    WiFi.setHostname(buildStaHostname().c_str());
     WiFi.softAP(apSsid.c_str(), apPass.c_str());
-    setState(WiFiState::APMode);
+    esp_wifi_set_ps(WIFI_PS_NONE);
+    mAPActive = true;
+
+    if (mState != WiFiState::Connecting && mState != WiFiState::Reconnecting) {
+        setState(WiFiState::APMode);
+    }
     fireCallbacks(mOnAPModeCallbacks);
 }
 
 void WiFiManager::stopAPMode() {
+    if (!mAPActive) {
+        return;
+    }
+
+    ESP_LOGI(TAG, "Stopping AP");
+    WiFi.softAPdisconnect(false);
+    mAPActive = false;
+    mAPFallback = false;
+
+    // Return to STA-only mode if we're not in APMode state
     if (WiFi.getMode() == WIFI_MODE_AP || WiFi.getMode() == WIFI_MODE_APSTA) {
-        ESP_LOGI(TAG, "Stopping AP");
-        WiFi.softAPdisconnect(false);
-        // Switch back to STA only
         WiFi.mode(WIFI_STA);
+    }
+
+    if (mState == WiFiState::APMode) {
+        setState(WiFiState::Disconnected);
     }
 }

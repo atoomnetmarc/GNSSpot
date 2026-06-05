@@ -77,7 +77,7 @@ void setup() {
     }
     display.setBacklight(128);
 
-    // 3. WiFi — begin() registreert WiFi events
+    // 3. WiFi — begin() initialiseert poll-based state machine
     wifiManager.begin(appConfig, Version::Name);
 
     // Start WiFi — connect of AP
