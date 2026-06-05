@@ -169,11 +169,59 @@ bool NmeaServer::isMdnsEnabled() const {
 }
 
 // ---------------------------------------------------------------------------
+// NMEA fix validation helper
+// ---------------------------------------------------------------------------
+
+/// Check whether a raw NMEA GGA or RMC sentence reports a valid fix.
+/// GGA: field 6 (0-based) = GPS quality, 0=invalid, 1-8=valid
+/// RMC: field 1 = status, A=valid, V=warning/invalid
+/// @param sentence  raw NMEA sentence starting with '$'
+/// @return true if the sentence reports a valid fix
+static bool nmeaSentenceHasValidFix(const char *sentence) {
+    if (!sentence || sentence[0] != '$') {
+        return false;
+    }
+
+    // Sentence type at offset 3: $TTSSS,...
+    const char *type = sentence + 3;
+
+    if (strncmp(type, "GGA", 3) == 0) {
+        // Walk to 6th comma; next field is quality
+        const char *p = sentence;
+        int comma = 0;
+        while (*p && comma < 6) {
+            if (*p == ',') {
+                comma++;
+            }
+            p++;
+        }
+        return (*p >= '1' && *p <= '8'); // GPS quality 1–8 = valid fix
+    }
+
+    if (strncmp(type, "RMC", 3) == 0) {
+        // Walk to 1st comma; next field is status (A/V)
+        const char *p = strchr(sentence, ',');
+        if (!p) {
+            return false;
+        }
+        p++; // skip comma
+        return (*p == 'A');
+    }
+
+    return false; // unknown sentence type
+}
+
+// ---------------------------------------------------------------------------
 // NmeaDispatcher callback (runs in dispatcher task context)
 // ---------------------------------------------------------------------------
 
 void NmeaServer::onNmeaSentence(const char *sentence) {
     if (!mRunning || !mTcpEnabled) {
+        return;
+    }
+
+    // Quick guard: only process NMEA sentences ($TTSSS,...)
+    if (!sentence || sentence[0] != '$') {
         return;
     }
 
@@ -194,6 +242,18 @@ void NmeaServer::onNmeaSentence(const char *sentence) {
     }
 
     xSemaphoreTake(mClientMutex, portMAX_DELAY);
+
+    // --- Last-value cache: keep latest GGA and RMC for welcome burst ---
+    // Only cache sentences that report a valid fix (GGA quality>0, RMC status=A)
+    // NMEA sentence format: $TTSSS,... — SSS at offset 3 is the sentence type
+    if (nmeaSentenceHasValidFix(sentence)) {
+        const char *type = sentence + 3;
+        if (strncmp(type, "GGA", 3) == 0) {
+            mLastGga = sentence;
+        } else if (strncmp(type, "RMC", 3) == 0) {
+            mLastRmc = sentence;
+        }
+    }
 
     for (auto &client : mClients) {
         if (client.sock < 0) {
@@ -354,9 +414,42 @@ void NmeaServer::acceptClient() {
         mClients[slot].sock = clientSock;
         ESP_LOGI(TAG, "Client connected fd=%d slot=%d addr=%s",
                  clientSock, slot, addrStr);
+
+        // Send welcome burst: last-known GGA + RMC (empty → no fix yet)
+        // Future: when cache is empty, generate no-fix NMEA for initial data
+        sendWelcomeMessage(clientSock);
     }
 
     xSemaphoreGive(mClientMutex);
+}
+
+// ---------------------------------------------------------------------------
+// Welcome burst for newly connected clients
+// ---------------------------------------------------------------------------
+
+void NmeaServer::sendWelcomeMessage(int clientSock) {
+    // Future seam: when mLastGga/mLastRmc are empty (no GPS fix ever received),
+    // generate synthetic no-fix GGA/RMC sentences here from GPSDataHub snapshot
+    // or a fixed reference position.
+    //
+    // For now, simply send whatever we have cached — if both are empty the
+    // client waits for the next live sentence (same behavior as before caching).
+
+    if (!mLastGga.isEmpty()) {
+        ssize_t sent = send(clientSock, mLastGga.c_str(), mLastGga.length(), 0);
+        if (sent < 0 && (errno == ECONNRESET || errno == EPIPE || errno == ENOTCONN)) {
+            ESP_LOGI(TAG, "Welcome GGA send failed fd=%d errno=%d — client already gone",
+                     clientSock, errno);
+        }
+    }
+
+    if (!mLastRmc.isEmpty()) {
+        ssize_t sent = send(clientSock, mLastRmc.c_str(), mLastRmc.length(), 0);
+        if (sent < 0 && (errno == ECONNRESET || errno == EPIPE || errno == ENOTCONN)) {
+            ESP_LOGI(TAG, "Welcome RMC send failed fd=%d errno=%d — client already gone",
+                     clientSock, errno);
+        }
+    }
 }
 
 int NmeaServer::findFreeSlot() const {

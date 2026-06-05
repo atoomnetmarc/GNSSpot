@@ -93,6 +93,13 @@ private:
     ClientInfo mClients[NMEA_MAX_CLIENTS];
     SemaphoreHandle_t mClientMutex = nullptr;
 
+    // --- Last-value NMEA sentence cache (for welcome burst to new clients) ---
+    // Updated by onNmeaSentence() in dispatcher task context.
+    // When empty, no GPS fix has been received yet — future: fall back to
+    // generated no-fix GGA/RMC via sendWelcomeMessage().
+    String mLastGga; // e.g., "$GNGGA,123519,...*HH\r\n"
+    String mLastRmc; // e.g., "$GNRMC,123519,...*HH\r\n"
+
     // --- Server state ---
     int mListenSock = -1;
     TaskHandle_t mServerTask = nullptr;
@@ -117,6 +124,11 @@ private:
 
     int findFreeSlot() const;
     void disconnectClient(int index);
+
+    /// Send cached GGA+RMC to a newly accepted client socket.
+    /// Called from acceptClient() under mClientMutex.
+    /// Future: when cache is empty, may generate no-fix NMEA sentences.
+    void sendWelcomeMessage(int clientSock);
 
     static void serverTaskFunc(void *pvParameters);
     void serverLoop();
