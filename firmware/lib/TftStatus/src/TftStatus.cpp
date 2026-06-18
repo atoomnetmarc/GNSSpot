@@ -1,10 +1,11 @@
 /**
  * @file TftStatus.cpp
- * @brief Implementation of TftStatus — Norton Commander CP437 status screen
+ * @brief Implementation of TftStatus — Award BIOS style CP437 status screen
  *
  * Polls StatusCollector every 1s via FreeRTOS task.
  * Renders a 40×15 character grid using a CP437 8x16 monospace font.
- * All text is TFT_WHITE on TFT_BLUE — no color-based status indication.
+ * White labels, yellow values on TFT_BLUE background — classic Award BIOS look.
+ * Title bar (project + version + UTC time) above double-line frame.
  *
  * M5: renderData() is a pure function of StatusData — receives a snapshot
  * collected by StatusCollector. Data fetching and rendering are separated.
@@ -92,52 +93,49 @@ void TftStatus::renderLayout() {
     tft.fillScreen(TFT_BLUE);
     tft.setFreeFont(&font_cp437_8x16);
 
-    // --- Row 0: top border ---
-    putChar(0, ROW_HEADER, DL_TOP_LEFT);
-    drawHorizontalLine(ROW_HEADER, 1, COLS - 2, DL_HORIZ);
-    putChar(COLS - 1, ROW_HEADER, DL_TOP_RIGHT);
+    // --- Row 0: title bar (outside frame) ---
+    {
+        char titleBuf[32];
+        snprintf(titleBuf, sizeof(titleBuf), "%s %s", Version::Name, Version::Number);
+        putString(2, ROW_TITLE, titleBuf, TFT_WHITE);
+    }
 
-    // --- Row 1: header title ---
-    putChar(0, ROW_HEADER + 1, DL_VERT);
-    putString(2, ROW_HEADER + 1, Version::FullLabel);
-    putChar(COLS - 1, ROW_HEADER + 1, DL_VERT);
+    // --- Row 1: top border with T-down at panel split ---
+    putChar(0, ROW_TOP_BORDER, DL_TOP_LEFT);
+    drawHorizontalLine(ROW_TOP_BORDER, 1, COL_SPLIT - 1, DL_HORIZ);
+    putChar(COL_SPLIT, ROW_TOP_BORDER, DL_T_DOWN);
+    drawHorizontalLine(ROW_TOP_BORDER, COL_SPLIT + 1, COLS - 2, DL_HORIZ);
+    putChar(COLS - 1, ROW_TOP_BORDER, DL_TOP_RIGHT);
 
-    // --- Row 2: upper divider (double-sides, single T-down at split) ---
-    putChar(0, ROW_DIVIDER_UPPER, DL_T_RIGHT);
-    drawHorizontalLine(ROW_DIVIDER_UPPER, 1, COL_SPLIT - 1, DL_HORIZ);
-    putChar(COL_SPLIT, ROW_DIVIDER_UPPER, DL_T_DOWN);
-    drawHorizontalLine(ROW_DIVIDER_UPPER, COL_SPLIT + 1, COLS - 2, DL_HORIZ);
-    putChar(COLS - 1, ROW_DIVIDER_UPPER, DL_T_LEFT);
-
-    // --- Rows 3-6: left panel (cols 1-18), right panel (cols 20-38) ---
-    for (int16_t row = ROW_COORDS; row <= ROW_SPACER; row++) {
+    // --- Rows 2-5: left panel (cols 1-18), right panel (cols 20-38) ---
+    for (int16_t row = ROW_GPS_BASE; row <= ROW_GPS_SPACER; row++) {
         putChar(0, row, DL_VERT);
         putChar(COL_SPLIT, row, SL_VERT);
         putChar(COLS - 1, row, DL_VERT);
     }
 
     // Left panel static labels
-    putString(1, ROW_COORDS, " Lat:");
-    putString(1, ROW_COORDS + 1, " Lon:");
-    putString(1, ROW_COORDS + 2, " Alt:");
+    putString(1, ROW_GPS_BASE, " Lat:");
+    putString(1, ROW_GPS_BASE + 1, " Lon:");
+    putString(1, ROW_GPS_BASE + 2, " Alt:");
 
-    // --- Row 7: lower divider (double-sides, single T-up at split) ---
-    putChar(0, ROW_DIVIDER_LOWER, DL_T_RIGHT);
-    drawHorizontalLine(ROW_DIVIDER_LOWER, 1, COL_SPLIT - 1, DL_HORIZ);
-    putChar(COL_SPLIT, ROW_DIVIDER_LOWER, DL_T_UP);
-    drawHorizontalLine(ROW_DIVIDER_LOWER, COL_SPLIT + 1, COLS - 2, DL_HORIZ);
-    putChar(COLS - 1, ROW_DIVIDER_LOWER, DL_T_LEFT);
+    // --- Row 6: divider between GPS and network ---
+    putChar(0, ROW_DIVIDER, DL_T_RIGHT);
+    drawHorizontalLine(ROW_DIVIDER, 1, COL_SPLIT - 1, DL_HORIZ);
+    putChar(COL_SPLIT, ROW_DIVIDER, DL_T_UP);
+    drawHorizontalLine(ROW_DIVIDER, COL_SPLIT + 1, COLS - 2, DL_HORIZ);
+    putChar(COLS - 1, ROW_DIVIDER, DL_T_LEFT);
 
-    // --- Rows 8-13: bottom panel (single column, cols 1-38) ---
-    for (int16_t row = ROW_NET_BASE; row <= ROW_FOOTER_DIV; row++) {
+    // --- Rows 7-13: network panel + bottom spacer ---
+    for (int16_t row = ROW_NET_BASE; row <= ROW_BOTTOM_SPACER; row++) {
         putChar(0, row, DL_VERT);
         putChar(COLS - 1, row, DL_VERT);
     }
 
-    // --- Row 14: bottom border (frame closure) ---
-    putChar(0, ROW_FOOTER, DL_BOT_LEFT);
-    drawHorizontalLine(ROW_FOOTER, 1, COLS - 2, DL_HORIZ);
-    putChar(COLS - 1, ROW_FOOTER, DL_BOT_RIGHT);
+    // --- Row 14: bottom border ---
+    putChar(0, ROW_BOTTOM_BORDER, DL_BOT_LEFT);
+    drawHorizontalLine(ROW_BOTTOM_BORDER, 1, COLS - 2, DL_HORIZ);
+    putChar(COLS - 1, ROW_BOTTOM_BORDER, DL_BOT_RIGHT);
 }
 
 void TftStatus::renderData(const StatusData &data) {
@@ -149,13 +147,17 @@ void TftStatus::renderData(const StatusData &data) {
     TFT_eSprite &spr = Display.getSprite();
     spr.setFreeFont(&font_cp437_8x16);
 
+    static constexpr uint16_t C_LABEL = TFT_WHITE;
+    static constexpr uint16_t C_VALUE = TFT_YELLOW;
+
     char buf[40];
 
-    // ── Row 1: Header — time right-aligned ──
+    // ── Row 0: Title bar (outside frame) — label white, time white ──
     {
         spr.fillSprite(TFT_BLUE);
-        putCharSprite(spr, 0, DL_VERT); // ║
-        putStringSprite(spr, 2, Version::FullLabel);
+        char titleBuf[32];
+        snprintf(titleBuf, sizeof(titleBuf), "%s %s", Version::Name, Version::Number);
+        putStringSprite(spr, 2, titleBuf, C_LABEL);
 
         char timeBuf[16];
         if (data.gpsValid && data.year > 0) {
@@ -164,28 +166,29 @@ void TftStatus::renderData(const StatusData &data) {
         } else {
             snprintf(timeBuf, sizeof(timeBuf), "--:--:-- UTC");
         }
-        int16_t timeCol = (COLS - 2) - static_cast<int16_t>(strlen(timeBuf));
-        putStringSprite(spr, timeCol, timeBuf);
-        putCharSprite(spr, COLS - 1, DL_VERT); // ║
-        Display.pushSprite(0, (ROW_HEADER + 1) * FONT_H);
+        int16_t timeCol = COLS - static_cast<int16_t>(strlen(timeBuf)) - 2;
+        putStringSprite(spr, timeCol, timeBuf, C_LABEL);
+        Display.pushSprite(0, ROW_TITLE * FONT_H);
     }
 
-    // ── Row 3: Lat (left) + Fix (right) ──
+    // ── Row 2: Lat (left) + Fix (right) ──
     {
         spr.fillSprite(TFT_BLUE);
-        putCharSprite(spr, 0, DL_VERT); // ║
-        putStringSprite(spr, 1, " Lat:");
+        putCharSprite(spr, 0, DL_VERT);
 
+        // Left: label
+        putStringSprite(spr, 1, " Lat:", C_LABEL);
         if (data.gpsValid && data.latitude > -999000.0) {
             snprintf(buf, sizeof(buf), "%.6f", data.latitude);
         } else {
             snprintf(buf, sizeof(buf), "---.------");
         }
-        putStringSprite(spr, 7, buf);
+        putStringSprite(spr, 7, buf, C_VALUE);
 
-        putCharSprite(spr, COL_SPLIT, SL_VERT); // │
+        putCharSprite(spr, COL_SPLIT, SL_VERT);
 
-        putStringSprite(spr, COL_SPLIT + 2, "Fix:");
+        // Right: label
+        putStringSprite(spr, COL_SPLIT + 2, "Fix :", C_LABEL);
         const char *fixStr = "---";
         if (data.gpsValid) {
             switch (data.fixType) {
@@ -200,241 +203,262 @@ void TftStatus::renderData(const StatusData &data) {
                     break;
             }
         }
-        putStringSprite(spr, COL_SPLIT + 7, fixStr);
+        putStringSprite(spr, COL_SPLIT + 8, fixStr, C_VALUE);
 
-        putCharSprite(spr, COLS - 1, DL_VERT); // ║
-        Display.pushSprite(0, ROW_COORDS * FONT_H);
+        putCharSprite(spr, COLS - 1, DL_VERT);
+        Display.pushSprite(0, ROW_GPS_BASE * FONT_H);
     }
 
-    // ── Row 4: Lon (left) + Sats (right) ──
+    // ── Row 3: Lon (left) + Sats (right) ──
     {
         spr.fillSprite(TFT_BLUE);
-        putCharSprite(spr, 0, DL_VERT); // ║
-        putStringSprite(spr, 1, " Lon:");
+        putCharSprite(spr, 0, DL_VERT);
 
+        putStringSprite(spr, 1, " Lon:", C_LABEL);
         if (data.gpsValid && data.longitude > -999000.0) {
             snprintf(buf, sizeof(buf), "%.6f", data.longitude);
         } else {
             snprintf(buf, sizeof(buf), "---.------");
         }
-        putStringSprite(spr, 7, buf);
+        putStringSprite(spr, 7, buf, C_VALUE);
 
-        putCharSprite(spr, COL_SPLIT, SL_VERT); // │
+        putCharSprite(spr, COL_SPLIT, SL_VERT);
 
-        putStringSprite(spr, COL_SPLIT + 2, "Sats:");
+        putStringSprite(spr, COL_SPLIT + 2, "Sats:", C_LABEL);
         if (data.gpsValid) {
             snprintf(buf, sizeof(buf), "%u", data.satellites);
         } else {
             snprintf(buf, sizeof(buf), "---");
         }
-        putStringSprite(spr, COL_SPLIT + 8, buf);
+        putStringSprite(spr, COL_SPLIT + 8, buf, C_VALUE);
 
-        putCharSprite(spr, COLS - 1, DL_VERT); // ║
-        Display.pushSprite(0, (ROW_COORDS + 1) * FONT_H);
+        putCharSprite(spr, COLS - 1, DL_VERT);
+        Display.pushSprite(0, (ROW_GPS_BASE + 1) * FONT_H);
     }
 
-    // ── Row 5: Alt (left) + HDOP (right) ──
+    // ── Row 4: Alt (left) + HDOP (right) ──
     {
         spr.fillSprite(TFT_BLUE);
-        putCharSprite(spr, 0, DL_VERT); // ║
-        putStringSprite(spr, 1, " Alt:");
+        putCharSprite(spr, 0, DL_VERT);
 
+        putStringSprite(spr, 1, " Alt:", C_LABEL);
         if (data.gpsValid && data.altitude > -999000.0) {
             snprintf(buf, sizeof(buf), "%.1f m", data.altitude);
         } else {
             snprintf(buf, sizeof(buf), "--- m");
         }
-        putStringSprite(spr, 7, buf);
+        putStringSprite(spr, 7, buf, C_VALUE);
 
-        putCharSprite(spr, COL_SPLIT, SL_VERT); // │
+        putCharSprite(spr, COL_SPLIT, SL_VERT);
 
-        putStringSprite(spr, COL_SPLIT + 2, "HDOP:");
+        putStringSprite(spr, COL_SPLIT + 2, "HDOP:", C_LABEL);
         if (data.gpsValid && data.hdop > 0.0F) {
             snprintf(buf, sizeof(buf), "%.1f", data.hdop);
         } else {
             snprintf(buf, sizeof(buf), "---");
         }
-        putStringSprite(spr, COL_SPLIT + 8, buf);
+        putStringSprite(spr, COL_SPLIT + 8, buf, C_VALUE);
 
-        putCharSprite(spr, COLS - 1, DL_VERT); // ║
-        Display.pushSprite(0, (ROW_COORDS + 2) * FONT_H);
+        putCharSprite(spr, COLS - 1, DL_VERT);
+        Display.pushSprite(0, (ROW_GPS_BASE + 2) * FONT_H);
     }
 
-    // ── Row 6: empty ──
+    // ── Row 5: empty spacer ──
     {
         spr.fillSprite(TFT_BLUE);
-        putCharSprite(spr, 0, DL_VERT);         // ║
-        putCharSprite(spr, COL_SPLIT, SL_VERT); // │
-        putCharSprite(spr, COLS - 1, DL_VERT);  // ║
-        Display.pushSprite(0, (ROW_COORDS + 3) * FONT_H);
+        putCharSprite(spr, 0, DL_VERT);
+        putCharSprite(spr, COL_SPLIT, SL_VERT);
+        putCharSprite(spr, COLS - 1, DL_VERT);
+        Display.pushSprite(0, ROW_GPS_SPACER * FONT_H);
     }
 
-    // ── Rows 8-13: bottom panel (AP takeover or STA network info) ──
-    if (data.wifiAPMode) {
-        // ── AP takeover: config prompt ──
+    // ── Rows 7-13: bottom panel (AP takeover or STA network info) ──
+    if (data.wifiAPMode || data.showAPScreen) {
+        // ── AP takeover: Award BIOS label : value layout ──
+        static constexpr int16_t AP_LBL_COL = 2;
+        static constexpr int16_t AP_SEP_COL = 14;
+        static constexpr int16_t AP_VAL_COL = 17;
+        static constexpr int16_t AP_VAL_MAX = COLS - 2 - AP_VAL_COL;
 
-        // Row 8: spacer
+        // Row 7: AP SSID
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT);        // ║
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
+            putCharSprite(spr, 0, DL_VERT);
+            putStringSprite(spr, AP_LBL_COL, "AP SSID     ", C_LABEL);
+            putStringSprite(spr, AP_SEP_COL, " : ", C_LABEL);
+            String ssid = data.wifiSSID;
+            if (ssid.length() > static_cast<unsigned>(AP_VAL_MAX)) {
+                ssid = ssid.substring(0, AP_VAL_MAX);
+            }
+            snprintf(buf, sizeof(buf), "%.*s", static_cast<int>(AP_VAL_MAX), ssid.c_str());
+            putStringSprite(spr, AP_VAL_COL, buf, C_VALUE);
+            putCharSprite(spr, COLS - 1, DL_VERT);
             Display.pushSprite(0, ROW_NET_BASE * FONT_H);
         }
 
-        // Row 9: "     Please configure me!"
+        // Row 8: Password
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT); // ║
-            putStringSprite(spr, 5, "Please configure me!");
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
+            putCharSprite(spr, 0, DL_VERT);
+            putStringSprite(spr, AP_LBL_COL, "Password    ", C_LABEL);
+            putStringSprite(spr, AP_SEP_COL, " : ", C_LABEL);
+            putStringSprite(spr, AP_VAL_COL, data.wifiAPPassword.c_str(), C_VALUE);
+            putCharSprite(spr, COLS - 1, DL_VERT);
             Display.pushSprite(0, (ROW_NET_BASE + 1) * FONT_H);
         }
 
-        // Row 10: "  Connect to [SSID]"
+        // Row 9: Config URL
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT); // ║
-            String ssid = data.wifiSSID;
-            if (ssid.length() > 26) {
-                ssid = ssid.substring(0, 26);
-            }
-            snprintf(buf, sizeof(buf), "  Connect to %s", ssid.c_str());
-            putStringSprite(spr, 0, buf);
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
+            putCharSprite(spr, 0, DL_VERT);
+            putStringSprite(spr, AP_LBL_COL, "Config URL  ", C_LABEL);
+            putStringSprite(spr, AP_SEP_COL, " : ", C_LABEL);
+            putStringSprite(spr, AP_VAL_COL, "http://192.168.4.1/", C_VALUE);
+            putCharSprite(spr, COLS - 1, DL_VERT);
             Display.pushSprite(0, (ROW_NET_BASE + 2) * FONT_H);
         }
 
-        // Row 11: "  with password [password]"
+        // Row 10: spacer
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT); // ║
-            snprintf(buf, sizeof(buf), "  with password %s", data.wifiAPPassword.c_str());
-            putStringSprite(spr, 0, buf);
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
+            putCharSprite(spr, 0, DL_VERT);
+            putCharSprite(spr, COLS - 1, DL_VERT);
             Display.pushSprite(0, (ROW_NET_BASE + 3) * FONT_H);
         }
 
-        // Row 12: "  Go to http://192.168.4.1/"
+        // Row 11: instruction line 1
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT); // ║
-            putStringSprite(spr, 2, "Go to http://192.168.4.1/");
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
+            putCharSprite(spr, 0, DL_VERT);
+            putStringSprite(spr, 10, "Connect to this WiFi", C_LABEL);
+            putCharSprite(spr, COLS - 1, DL_VERT);
             Display.pushSprite(0, (ROW_NET_BASE + 4) * FONT_H);
         }
 
-        // Row 13: "  And enter WiFi credentials"
+        // Row 12: instruction line 2
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT); // ║
-            putStringSprite(spr, 2, "And enter WiFi credentials");
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
-            Display.pushSprite(0, ROW_FOOTER_DIV * FONT_H);
+            putCharSprite(spr, 0, DL_VERT);
+            putStringSprite(spr, 11, "then open the URL", C_LABEL);
+            putCharSprite(spr, COLS - 1, DL_VERT);
+            Display.pushSprite(0, ROW_NET_END * FONT_H);
+        }
+
+        // Row 13: spacer
+        {
+            spr.fillSprite(TFT_BLUE);
+            putCharSprite(spr, 0, DL_VERT);
+            putCharSprite(spr, COLS - 1, DL_VERT);
+            Display.pushSprite(0, ROW_BOTTOM_SPACER * FONT_H);
         }
     } else {
-        // ── STA mode: network info ──
+        // ── STA mode: network info (Award BIOS label : value layout) ──
+        static constexpr int16_t LBL_COL = 2;
+        static constexpr int16_t SEP_COL = 14;
+        static constexpr int16_t VAL_COL = 17;
+        static constexpr int16_t VAL_MAX = COLS - 2 - VAL_COL; // 21 chars for values
 
-        // Row 8: WiFi SSID + RSSI
+        // Row 7: WiFi SSID
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT); // ║
-
+            putCharSprite(spr, 0, DL_VERT);
+            putStringSprite(spr, LBL_COL, "WiFi SSID   ", C_LABEL);
+            putStringSprite(spr, SEP_COL, " : ", C_LABEL);
             String ssid = data.wifiSSID;
-            if (ssid.length() > 20) {
-                ssid = ssid.substring(0, 20);
+            if (ssid.length() > static_cast<unsigned>(VAL_MAX)) {
+                ssid = ssid.substring(0, VAL_MAX);
             }
-            char rssiStr[8];
-            snprintf(rssiStr, sizeof(rssiStr), "%d", data.wifiRSSI);
             if (!ssid.isEmpty()) {
-                snprintf(buf, sizeof(buf), "WiFi: %.20s  RSSI:%s dBm", ssid.c_str(), rssiStr);
+                snprintf(buf, sizeof(buf), "%.*s", static_cast<int>(VAL_MAX), ssid.c_str());
             } else {
-                snprintf(buf, sizeof(buf), "WiFi: ---  RSSI:--- dBm");
+                snprintf(buf, sizeof(buf), "---");
             }
-            putStringSprite(spr, 2, buf);
-
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
+            putStringSprite(spr, VAL_COL, buf, C_VALUE);
+            putCharSprite(spr, COLS - 1, DL_VERT);
             Display.pushSprite(0, ROW_NET_BASE * FONT_H);
         }
 
-        // Row 9: IP4 + Mode
+        // Row 8: RSSI
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT); // ║
-
-            String ip4 = "---";
-            if (data.wifiConnected) {
-                ip4 = data.wifiIP;
-            }
-            snprintf(buf, sizeof(buf), "IP4:  %s  Mode: STA", ip4.c_str());
-            putStringSprite(spr, 2, buf);
-
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
+            putCharSprite(spr, 0, DL_VERT);
+            putStringSprite(spr, LBL_COL, "RSSI        ", C_LABEL);
+            putStringSprite(spr, SEP_COL, " : ", C_LABEL);
+            snprintf(buf, sizeof(buf), "%d dBm", data.wifiRSSI);
+            putStringSprite(spr, VAL_COL, buf, C_VALUE);
+            putCharSprite(spr, COLS - 1, DL_VERT);
             Display.pushSprite(0, (ROW_NET_BASE + 1) * FONT_H);
         }
 
-        // Row 10: NMEA TCP info
+        // Row 9: IP Address
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT); // ║
-
-            if (!data.nmeaRunning) {
-                snprintf(buf, sizeof(buf), "NMEA: TCP :10110 off");
+            putCharSprite(spr, 0, DL_VERT);
+            putStringSprite(spr, LBL_COL, "IP Address  ", C_LABEL);
+            putStringSprite(spr, SEP_COL, " : ", C_LABEL);
+            if (data.wifiConnected) {
+                putStringSprite(spr, VAL_COL, data.wifiIP.c_str(), C_VALUE);
             } else {
-                snprintf(buf, sizeof(buf), "NMEA: TCP :10110  clients %d/%d",
-                         data.nmeaClientCount, data.nmeaMaxClients);
+                putStringSprite(spr, VAL_COL, "---", C_VALUE);
             }
-            putStringSprite(spr, 2, buf);
-
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
+            putCharSprite(spr, COLS - 1, DL_VERT);
             Display.pushSprite(0, (ROW_NET_BASE + 2) * FONT_H);
         }
 
-        // Row 11: mDNS hostname
+        // Row 10: NMEA TCP
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT); // ║
-
-            if (data.nmeaRunning && data.nmeaMdnsEnabled) {
-                snprintf(buf, sizeof(buf), "mDNS: %s.local", data.nmeaHostname.c_str());
+            putCharSprite(spr, 0, DL_VERT);
+            putStringSprite(spr, LBL_COL, "NMEA TCP    ", C_LABEL);
+            putStringSprite(spr, SEP_COL, " : ", C_LABEL);
+            if (!data.nmeaRunning) {
+                putStringSprite(spr, VAL_COL, ":10110  off", C_VALUE);
             } else {
-                snprintf(buf, sizeof(buf), "mDNS: ---");
+                snprintf(buf, sizeof(buf), ":10110  clients %d/%d",
+                         data.nmeaClientCount, data.nmeaMaxClients);
+                putStringSprite(spr, VAL_COL, buf, C_VALUE);
             }
-            putStringSprite(spr, 2, buf);
-
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
+            putCharSprite(spr, COLS - 1, DL_VERT);
             Display.pushSprite(0, (ROW_NET_BASE + 3) * FONT_H);
         }
 
-        // Row 12: mDNS servise name
+        // Row 11: mDNS Host
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT); // ║
-
+            putCharSprite(spr, 0, DL_VERT);
+            putStringSprite(spr, LBL_COL, "mDNS Host   ", C_LABEL);
+            putStringSprite(spr, SEP_COL, " : ", C_LABEL);
             if (data.nmeaRunning && data.nmeaMdnsEnabled) {
-                snprintf(buf, sizeof(buf), "mDNS: %s", "_nmea-0183._tcp");
+                snprintf(buf, sizeof(buf), "%s.local", data.nmeaHostname.c_str());
             } else {
-                snprintf(buf, sizeof(buf), "mDNS: ---");
+                snprintf(buf, sizeof(buf), "---");
             }
-            putStringSprite(spr, 2, buf);
-
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
+            putStringSprite(spr, VAL_COL, buf, C_VALUE);
+            putCharSprite(spr, COLS - 1, DL_VERT);
             Display.pushSprite(0, (ROW_NET_BASE + 4) * FONT_H);
         }
 
-        // Row 13: MQTT status + topics hint
+        // Row 12: mDNS Service
         {
             spr.fillSprite(TFT_BLUE);
-            putCharSprite(spr, 0, DL_VERT); // ║
-
-            const char *mqttStatus = data.mqttConnected ? "connected" : "disconnected";
-            snprintf(buf, sizeof(buf), "MQTT: %s", mqttStatus);
-            putStringSprite(spr, 2, buf);
-
-            snprintf(buf, sizeof(buf), "topics: gnss+raw", mqttStatus);
-            putStringSprite(spr, 22, buf);
-
-            putCharSprite(spr, COLS - 1, DL_VERT); // ║
+            putCharSprite(spr, 0, DL_VERT);
+            putStringSprite(spr, LBL_COL, "mDNS Svc    ", C_LABEL);
+            putStringSprite(spr, SEP_COL, " : ", C_LABEL);
+            if (data.nmeaRunning && data.nmeaMdnsEnabled) {
+                putStringSprite(spr, VAL_COL, "_nmea-0183._tcp", C_VALUE);
+            } else {
+                putStringSprite(spr, VAL_COL, "---", C_VALUE);
+            }
+            putCharSprite(spr, COLS - 1, DL_VERT);
             Display.pushSprite(0, (ROW_NET_BASE + 5) * FONT_H);
+        }
+
+        // Row 13: spacer
+        {
+            spr.fillSprite(TFT_BLUE);
+            putCharSprite(spr, 0, DL_VERT);
+            putCharSprite(spr, COLS - 1, DL_VERT);
+            Display.pushSprite(0, ROW_BOTTOM_SPACER * FONT_H);
         }
     }
 }
@@ -443,29 +467,21 @@ void TftStatus::renderData(const StatusData &data) {
 // Private helpers
 // ---------------------------------------------------------------------------
 
-void TftStatus::putChar(int16_t col, int16_t row, char c) {
+void TftStatus::putChar(int16_t col, int16_t row, char c, uint16_t color) {
     TFT_eSPI &tft = Display.getTFT();
     tft.drawChar(col * FONT_W, row * FONT_H, static_cast<unsigned char>(c),
-                 TFT_WHITE, TFT_BLUE, 1);
+                 color, TFT_BLUE, 1);
 }
 
-void TftStatus::putString(int16_t col, int16_t row, const char *str) {
+void TftStatus::putString(int16_t col, int16_t row, const char *str, uint16_t color) {
     TFT_eSPI &tft = Display.getTFT();
     int16_t x = col * FONT_W;
     int16_t y = row * FONT_H;
     while (*str) {
         tft.drawChar(x, y, static_cast<unsigned char>(*str++),
-                     TFT_WHITE, TFT_BLUE, 1);
+                     color, TFT_BLUE, 1);
         x += FONT_W;
     }
-}
-
-void TftStatus::putStringRight(int16_t col, int16_t row, int16_t width, const char *str) {
-    size_t len = strlen(str);
-    int16_t offset = (static_cast<size_t>(len) < static_cast<size_t>(width))
-                         ? (width - static_cast<int16_t>(len))
-                         : 0;
-    putString(col + offset, row, str);
 }
 
 void TftStatus::clearCells(int16_t col, int16_t row, int16_t w, int16_t h) {
@@ -473,25 +489,25 @@ void TftStatus::clearCells(int16_t col, int16_t row, int16_t w, int16_t h) {
     tft.fillRect(col * FONT_W, row * FONT_H, w * FONT_W, h * FONT_H, TFT_BLUE);
 }
 
-void TftStatus::drawHorizontalLine(int16_t row, int16_t colStart, int16_t colEnd, char c) {
+void TftStatus::drawHorizontalLine(int16_t row, int16_t colStart, int16_t colEnd, char c, uint16_t color) {
     TFT_eSPI &tft = Display.getTFT();
     int16_t y = row * FONT_H;
     for (int16_t col = colStart; col <= colEnd; col++) {
         tft.drawChar(col * FONT_W, y, static_cast<unsigned char>(c),
-                     TFT_WHITE, TFT_BLUE, 1);
+                     color, TFT_BLUE, 1);
     }
 }
 
-void TftStatus::putStringSprite(TFT_eSprite &spr, int16_t col, const char *str) {
+void TftStatus::putStringSprite(TFT_eSprite &spr, int16_t col, const char *str, uint16_t color) {
     int16_t x = col * FONT_W;
     while (*str) {
         spr.drawChar(x, 0, static_cast<unsigned char>(*str++),
-                     TFT_WHITE, TFT_BLUE, 1);
+                     color, TFT_BLUE, 1);
         x += FONT_W;
     }
 }
 
-void TftStatus::putCharSprite(TFT_eSprite &spr, int16_t col, char c) {
+void TftStatus::putCharSprite(TFT_eSprite &spr, int16_t col, char c, uint16_t color) {
     spr.drawChar(col * FONT_W, 0, static_cast<unsigned char>(c),
-                 TFT_WHITE, TFT_BLUE, 1);
+                 color, TFT_BLUE, 1);
 }

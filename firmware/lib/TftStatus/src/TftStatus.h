@@ -1,11 +1,11 @@
 /**
  * @file TftStatus.h
- * @brief TFT status screen renderer — Norton Commander style CP437 layout
+ * @brief TFT status screen renderer — Award BIOS style CP437 layout
  *
  * Renders a 40×15 character grid using a CP437 8x16 monospace font.
- * Two-panel layout: GPS left, status right; network panel below; time footer.
- * Only TFT_WHITE text on TFT_BLUE background — no gray, green, red, orange.
- * Status is communicated through text values only.
+ * Title bar (project + version + time) above a double-line framed panel.
+ * Two-panel layout: GPS left, status right; network panel below.
+ * White labels, yellow values on TFT_BLUE background — classic Award BIOS look.
  *
  * M2: live data from StatusCollector via FreeRTOS task.
  * M3: row-level sprites for flicker-free data updates (320×16 px ≈ 10 KB).
@@ -29,7 +29,8 @@ class StatusCollector; // forward decl
  *
  * Uses row-level sprites for flicker-free data updates within a 40×15
  * character grid with double-line box-drawing borders and single-line
- * inner dividers. All rendering uses TFT_WHITE on TFT_BLUE.
+ * inner dividers. White labels, yellow values on TFT_BLUE background.
+ * Title bar (project name, version, UTC time) sits above the frame.
  *
  * M2: When constructed with a StatusCollector, a FreeRTOS task periodically
  * polls StatusCollector::collect() and renders the StatusData snapshot.
@@ -64,7 +65,7 @@ public:
      *
      * Pure function of StatusData — fetches data via StatusCollector
      * outside this call. Falls back to "---" for unavailable values.
-     * All text is TFT_WHITE — no color-based status indication.
+     * Labels in TFT_WHITE, values in TFT_YELLOW — Award BIOS style.
      */
     void renderData(const StatusData &data);
 
@@ -91,15 +92,15 @@ private:
     static constexpr int16_t ROWS = 15;
 
     // --- Layout row constants ---
-    static constexpr int16_t ROW_HEADER = 0;
-    static constexpr int16_t ROW_COORDS = 3;
-    static constexpr int16_t ROW_STATUS = 3;
-    static constexpr int16_t ROW_SPACER = 6;
-    static constexpr int16_t ROW_DIVIDER_UPPER = 2;
-    static constexpr int16_t ROW_DIVIDER_LOWER = 7;
-    static constexpr int16_t ROW_NET_BASE = 8;
-    static constexpr int16_t ROW_FOOTER_DIV = 13;
-    static constexpr int16_t ROW_FOOTER = 14;
+    static constexpr int16_t ROW_TITLE = 0;          // Title bar outside frame
+    static constexpr int16_t ROW_TOP_BORDER = 1;     // ╔══╗ top of double-line frame
+    static constexpr int16_t ROW_GPS_BASE = 2;       // GPS left panel + status right panel start
+    static constexpr int16_t ROW_GPS_SPACER = 5;     // Empty spacer row in GPS panel
+    static constexpr int16_t ROW_DIVIDER = 6;        // ╠══╧══╣ divider between GPS and network
+    static constexpr int16_t ROW_NET_BASE = 7;       // Network panel start
+    static constexpr int16_t ROW_NET_END = 12;       // Network panel end
+    static constexpr int16_t ROW_BOTTOM_SPACER = 13; // Spacer above bottom border
+    static constexpr int16_t ROW_BOTTOM_BORDER = 14; // ╚══╝ bottom of double-line frame
 
     // --- Column constants ---
     static constexpr int16_t COL_SPLIT = 19; // Center divider column
@@ -119,13 +120,12 @@ private:
     static constexpr char SL_VERT = '\xB3';      // │
 
     // --- Rendering helpers ---
-    void putChar(int16_t col, int16_t row, char c);
-    void putString(int16_t col, int16_t row, const char *str);
-    void putStringRight(int16_t col, int16_t row, int16_t width, const char *str);
+    void putChar(int16_t col, int16_t row, char c, uint16_t color = TFT_WHITE);
+    void putString(int16_t col, int16_t row, const char *str, uint16_t color = TFT_WHITE);
     void clearCells(int16_t col, int16_t row, int16_t w, int16_t h);
-    void drawHorizontalLine(int16_t row, int16_t colStart, int16_t colEnd, char c);
+    void drawHorizontalLine(int16_t row, int16_t colStart, int16_t colEnd, char c, uint16_t color = TFT_WHITE);
 
     // --- Sprite helpers (row-level sprites, y=0 implied) ---
-    void putStringSprite(TFT_eSprite &spr, int16_t col, const char *str);
-    void putCharSprite(TFT_eSprite &spr, int16_t col, char c);
+    void putStringSprite(TFT_eSprite &spr, int16_t col, const char *str, uint16_t color = TFT_WHITE);
+    void putCharSprite(TFT_eSprite &spr, int16_t col, char c, uint16_t color = TFT_WHITE);
 };

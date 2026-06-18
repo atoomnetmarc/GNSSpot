@@ -93,6 +93,30 @@ void WebServer::setupRoutes() {
         }
         mDoxFreeEnabled = enabled; });
 
+    // AP screen override (volatile, not persisted)
+    mServer->on("/api/ap-screen", HTTP_GET, [this](AsyncWebServerRequest *request) {
+        String json = "{\"enabled\":";
+        json += (mStatusCollector && mStatusCollector->getShowAPScreen()) ? "true" : "false";
+        json += "}";
+        request->send(200, "application/json", json);
+    });
+
+    mServer->on("/api/ap-screen", HTTP_POST, [this](AsyncWebServerRequest *request) {
+        String resp = "{\"enabled\":";
+        resp += mShowAPScreen ? "true" : "false";
+        resp += "}";
+        request->send(200, "application/json", resp); }, nullptr, [this](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t /*index*/, size_t /*total*/) {
+        String body;
+        body.reserve(len);
+        for (size_t i = 0; i < len; i++) {
+            body += static_cast<char>(data[i]);
+        }
+        bool enabled = body.indexOf("true") > 0;
+        if (mStatusCollector) {
+            mStatusCollector->setShowAPScreen(enabled);
+        }
+        mShowAPScreen = enabled; });
+
     mServer->on("/api/config", HTTP_POST, [this](AsyncWebServerRequest *request) {
         // Request handler: send deferred response after body handler ran
         if (mConfigSaveSuccess) {

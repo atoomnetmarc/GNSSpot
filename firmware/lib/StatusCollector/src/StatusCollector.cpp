@@ -56,10 +56,12 @@ StatusData StatusCollector::collect() {
         data.wifiIP = mWifi->getLocalIP();
         data.wifiRSSI = mWifi->getRSSI();
 
-        if (data.wifiAPMode) {
-            data.wifiSSID = mWifi->getAPSSID();
-            data.wifiAPPassword = mWifi->getAPPassword();
-        } else if (data.wifiConnected) {
+        // Always collect AP credentials (needed for showAPScreen toggle in STA mode)
+        data.wifiSSID = mWifi->getAPSSID();
+        data.wifiAPPassword = mWifi->getAPPassword();
+
+        // Override with connected STA SSID when actually in STA mode without toggle
+        if (data.wifiConnected && !data.wifiAPMode && !mShowAPScreen) {
             data.wifiSSID = mWifi->getSSID();
         }
     }
@@ -83,6 +85,9 @@ StatusData StatusCollector::collect() {
         sanitize(data);
     }
 
+    // --- AP screen override (volatile, from WebUI) ---
+    data.showAPScreen = mShowAPScreen;
+
     return data;
 }
 
@@ -96,6 +101,18 @@ void StatusCollector::setDoxFreeEnabled(bool enabled) {
 
 bool StatusCollector::getDoxFreeEnabled() const {
     return mDoxFreeEnabled;
+}
+
+// ---------------------------------------------------------------------------
+// AP screen override (volatile)
+// ---------------------------------------------------------------------------
+
+void StatusCollector::setShowAPScreen(bool enabled) {
+    mShowAPScreen = enabled;
+}
+
+bool StatusCollector::getShowAPScreen() const {
+    return mShowAPScreen;
 }
 
 // ---------------------------------------------------------------------------

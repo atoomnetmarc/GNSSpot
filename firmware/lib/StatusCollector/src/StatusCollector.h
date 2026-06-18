@@ -32,6 +32,10 @@ public:
     void setDoxFreeEnabled(bool enabled);
     bool getDoxFreeEnabled() const;
 
+    /// Force AP config screen on TFT display (volatile, not persisted)
+    void setShowAPScreen(bool enabled);
+    bool getShowAPScreen() const;
+
     // Non-copyable, non-movable
     StatusCollector(const StatusCollector &) = delete;
     StatusCollector &operator=(const StatusCollector &) = delete;
@@ -44,6 +48,7 @@ private:
     NmeaServer *mNmea = nullptr;
     MqttPublisher *mMqtt = nullptr;
     bool mDoxFreeEnabled = false;
+    bool mShowAPScreen = false;
 
     /// Overwrite sensitive fields with fake data when dox-free mode is active
     void sanitize(StatusData &data);

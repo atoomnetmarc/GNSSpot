@@ -129,6 +129,25 @@ document.getElementById('cfg-doxfree').addEventListener('change', function() {
     .catch(function(){ toast('Dox-free toggle failed', true); });
 });
 
+// AP screen override toggle — dedicated API call (volatile, not persisted)
+function loadAPScreen() {
+    fetch('/api/ap-screen')
+        .then(function(r){ return r.json(); })
+        .then(function(d){ setCheck('cfg-apscreen', d.enabled); })
+        .catch(function(){});
+}
+
+document.getElementById('cfg-apscreen').addEventListener('change', function() {
+    var enabled = this.checked;
+    fetch('/api/ap-screen', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({enabled: enabled})
+    })
+    .then(function(){ toast('AP screen ' + (enabled ? 'on' : 'off')); })
+    .catch(function(){ toast('AP screen toggle failed', true); });
+});
+
 // --- Status poll ---
 function pollStatus() {
     fetch(API.status)
@@ -294,4 +313,5 @@ document.getElementById('btn-save').addEventListener('click', function() {
 // Initial load
 loadConfig();
 loadDoxFree();
+loadAPScreen();
 })();

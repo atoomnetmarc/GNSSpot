@@ -49,4 +49,7 @@ struct StatusData {
 
     // MQTT (from MqttPublisher)
     bool mqttConnected = false;
+
+    // UI override (from WebServer via StatusCollector)
+    bool showAPScreen = false;
 };

@@ -47,6 +47,7 @@ private:
     // Deferred response state for POST body handlers
     bool mConfigSaveSuccess = false;
     bool mDoxFreeEnabled = false;
+    bool mShowAPScreen = false;
 
     void setupRoutes();
     void handleApiConfig(AsyncWebServerRequest *request);
@@ -56,6 +57,7 @@ private:
     void handleApiReset(AsyncWebServerRequest *request);
     void handleApiScreenshot(AsyncWebServerRequest *request);
     void handleApiDoxFree(AsyncWebServerRequest *request, uint8_t *data, size_t len);
+    void handleApiAPScreen(AsyncWebServerRequest *request, uint8_t *data, size_t len);
     void handleRoot(AsyncWebServerRequest *request);
     void handleNotFound(AsyncWebServerRequest *request);
     void handleFirmwareBody(AsyncWebServerRequest *request,

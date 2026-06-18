@@ -2,7 +2,7 @@
 
 GNSSpot is an ESP32-based firmware that transforms a GNSS module into a fully networked GPS/NMEA server. It parses raw NMEA-0183 sentences from a GPS receiver and distributes both parsed GPS data as JSON over MQTT and raw NMEA-0183 sentences over TCP (port 10110), advertised via mDNS as \_nmea-0183.\_tcp for zero-configuration network discovery. The device also features a TFT status display, WiFi management, and a web-based configuration UI with over-the-air firmware updates.
 
-![](gnsspot-screenshot.png)
+![](gnsspot-screenshot.png) ![](gnsspot-screenshot-ap.png)
 
 # Features
 
