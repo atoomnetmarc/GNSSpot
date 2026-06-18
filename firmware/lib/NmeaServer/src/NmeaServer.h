@@ -1,9 +1,9 @@
 /**
  * @file NmeaServer.h
- * @brief NMEA-0183 dual-stack TCP server + mDNS advertisement
+ * @brief NMEA-0183 TCP server + mDNS advertisement
  *
- * Streams NMEA sentences to connected TCP clients (IPv4 + IPv6) on port 10110.
- * Advertises via mDNS _nmea-0183._tcp with A + AAAA records.
+ * Streams NMEA sentences to connected TCP clients (IPv4) on port 10110.
+ * Advertises via mDNS _nmea-0183._tcp with A record.
  * Receives sentences from NmeaDispatcher via onNmeaSentence() callback.
  *
  * @copyright 2026 Marc Ketel
@@ -29,9 +29,9 @@ static constexpr const char *NMEA_MDNS_SERVICE = "_nmea-0183";
 static constexpr const char *NMEA_MDNS_PROTO = "_tcp";
 
 /**
- * @brief Dual-stack (IPv4+IPv6) NMEA-0183 TCP server with mDNS advertisement
+ * @brief NMEA-0183 TCP server with mDNS advertisement
  *
- * Internally manages a raw BSD dual-stack socket on ::10110,
+ * Internally manages a raw BSD socket on port 10110,
  * client tracking (max NMEA_MAX_CLIENTS), and ESPmDNS service registration.
  * Clients are disconnected only on write errors (ECONNRESET/EPIPE/ENOTCONN).
  *
@@ -64,9 +64,6 @@ public:
     /// Stop TCP listener + mDNS, disconnect all clients
     void stop();
 
-    /// Refresh mDNS service to pick up AAAA record after IPv6 SLAAC completes
-    void refreshMdns();
-
     // --- Configuration toggles ---
     void setTcpEnabled(bool enabled);
     void setMdnsEnabled(bool enabled);
@@ -92,7 +89,6 @@ public:
     int getClientCount() const;
     int getMaxClients() const;
     bool isRunning() const;
-    bool hasIpv6Global() const;
     const String &getHostname() const;
     unsigned long getDropCount() const;
 
@@ -134,10 +130,9 @@ private:
 
     // --- Internal helpers ---
     void buildHostname();
-    void createDualStackSocket();
+    void createSocket();
     void closeAllClients();
     void acceptClient();
-    void logIpv6Addresses();
     void registerMdns();
     void unregisterMdns();
 

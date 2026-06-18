@@ -11,12 +11,9 @@
 #include "Version.h"
 #include <ArduinoJson.h>
 #include <WiFi.h>
-#include <arpa/inet.h>
 #include <esp_log.h>
 #include <esp_mac.h>
-#include <esp_netif.h>
 #include <esp_system.h>
-#include <sys/socket.h>
 
 static const char *TAG = "MqttPublisher";
 
@@ -279,32 +276,11 @@ void MqttPublisher::publishNetworkInfo() {
     netDoc["nmea_mdns"] = "_nmea-0183._tcp";
     netDoc["nmea_host"] = nmeaHost;
 
-    // Collect IPv6 addresses via thread-safe esp_netif API.
-    // The global address may not be ready on first connect (DAD pending) —
-    // the periodic re-publish in the task loop will pick it up once available.
-    JsonArray ipv6Arr = netDoc["ipv6"].to<JsonArray>();
-    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (netif) {
-        esp_ip6_addr_t addr6;
-        char buf[INET6_ADDRSTRLEN];
-        if (esp_netif_get_ip6_linklocal(netif, &addr6) == ESP_OK &&
-            inet_ntop(AF_INET6, &addr6, buf, sizeof(buf))) {
-            ipv6Arr.add(buf);
-        }
-        if (esp_netif_get_ip6_global(netif, &addr6) == ESP_OK &&
-            inet_ntop(AF_INET6, &addr6, buf, sizeof(buf))) {
-            ipv6Arr.add(buf);
-        }
-    }
-
-    unsigned int ipv6Count = ipv6Arr.size();
-    mLastIpv6Count = ipv6Count;
-
     String netJson;
     serializeJson(netDoc, netJson);
     String topic = buildTopic("device/network");
     publish(topic.c_str(), netJson.c_str(), true);
-    ESP_LOGI(TAG, "Network info published (ipv6 count: %u)", ipv6Count);
+    ESP_LOGI(TAG, "Network info published");
 }
 
 // ---------------------------------------------------------------------------
@@ -379,10 +355,6 @@ void MqttPublisher::taskLoop() {
             if (now - mLastHealthPublish > 60000) {
                 publishSystemHealth();
                 mLastHealthPublish = now;
-            }
-            if (now - mLastNetworkPublish > 30000) {
-                publishNetworkInfo();
-                mLastNetworkPublish = now;
             }
         }
 

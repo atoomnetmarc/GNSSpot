@@ -175,7 +175,6 @@ void WebServer::handleApiStatus(AsyncWebServerRequest *request) {
     json += "\"wifi_state\":" + String(static_cast<int>(mWiFi->getState())) + ",";
     json += "\"wifi_ssid\":\"" + mWiFi->getSSID() + "\",";
     json += "\"ip\":\"" + mWiFi->getLocalIP() + "\",";
-    json += "\"ip6\":\"" + mWiFi->getIpv6Global() + "\",";
     json += "\"rssi\":" + String(mWiFi->getRSSI()) + ",";
     json += "\"ap_mode\":" + String(mWiFi->isAPMode() ? "true" : "false") + ",";
     json += "\"ap_ssid\":\"" + mWiFi->getAPSSID() + "\",";

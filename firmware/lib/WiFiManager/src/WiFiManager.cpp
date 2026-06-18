@@ -8,12 +8,9 @@
 
 #include "WiFiManager.h"
 #include "AppConfig.h"
-#include <arpa/inet.h>
 #include <esp_log.h>
 #include <esp_mac.h>
-#include <esp_netif.h>
 #include <esp_wifi.h>
-#include <sys/socket.h>
 
 static const char *TAG = "WiFiManager";
 
@@ -29,10 +26,6 @@ void WiFiManager::onDisconnected(WiFiCallback cb) {
 
 void WiFiManager::onAPMode(WiFiCallback cb) {
     mOnAPModeCallbacks.push_back(cb);
-}
-
-void WiFiManager::onIPv6Ready(WiFiCallback cb) {
-    mOnIPv6Callbacks.push_back(cb);
 }
 
 // --- Lifecycle ---
@@ -71,7 +64,6 @@ void WiFiManager::update() {
             if (status != WL_CONNECTED) {
                 ESP_LOGI(TAG, "STA disconnected (status=%d)", static_cast<int>(status));
                 fireCallbacks(mOnDisconnectedCallbacks);
-                mIPv6Fired = false;
                 // Reset for fresh reconnect cycle
                 mRetryCount = 0;
                 mFailedCycles = 0;
@@ -79,8 +71,6 @@ void WiFiManager::update() {
                 setState(WiFiState::Connecting);
                 mConnStartMs = millis();
                 startConnection();
-            } else if (!mIPv6Fired) {
-                checkIPv6();
             }
         } break;
 
@@ -116,7 +106,6 @@ bool WiFiManager::connect(const String &ssid, const String &password) {
     mRetryCount = 0;
     mFailedCycles = 0;
     mCurrentBackoff = BACKOFF_INITIAL_MS;
-    mIPv6Fired = false;
 
     startConnection();
     return true;
@@ -143,7 +132,6 @@ bool WiFiManager::connect() {
     mRetryCount = 0;
     mFailedCycles = 0;
     mCurrentBackoff = BACKOFF_INITIAL_MS;
-    mIPv6Fired = false;
 
     startConnection();
     return true;
@@ -158,7 +146,6 @@ void WiFiManager::disconnect() {
     mRetryCount = 0;
     mFailedCycles = 0;
     mCurrentBackoff = BACKOFF_INITIAL_MS;
-    mIPv6Fired = false;
     setState(WiFiState::Disconnected);
 }
 
@@ -222,26 +209,6 @@ String WiFiManager::getAPPassword() const {
     return mConfig->getApPassword();
 }
 
-String WiFiManager::getIpv6Global() const {
-    if (mState != WiFiState::Connected) {
-        return "";
-    }
-
-    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (!netif) {
-        return "";
-    }
-
-    esp_ip6_addr_t addr;
-    if (esp_netif_get_ip6_global(netif, &addr) != ESP_OK) {
-        return "";
-    }
-
-    char buf[INET6_ADDRSTRLEN];
-    inet_ntop(AF_INET6, &addr, buf, sizeof(buf));
-    return String(buf);
-}
-
 int WiFiManager::getRSSI() const {
     if (mState == WiFiState::Connected) {
         return WiFi.RSSI();
@@ -284,18 +251,6 @@ void WiFiManager::onStaConnected() {
     int rssi = WiFi.RSSI();
     ESP_LOGI(TAG, "STA got IP: %s  RSSI: %d dBm", WiFi.localIP().toString().c_str(), rssi);
     esp_wifi_set_ps(WIFI_PS_NONE);
-
-    // Enable IPv6 link-local + trigger SLAAC
-    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (netif) {
-        if (esp_netif_create_ip6_linklocal(netif) == ESP_OK) {
-            ESP_LOGI(TAG, "IPv6 link-local created, SLAAC pending");
-            mIPv6PollStartMs = millis();
-        } else {
-            ESP_LOGW(TAG, "esp_netif_create_ip6_linklocal failed");
-            mIPv6Fired = true; // give up on IPv6
-        }
-    }
 
     // Reset cycle counters on successful connection
     mRetryCount = 0;
@@ -341,27 +296,6 @@ void WiFiManager::handleConnectFailure() {
 
         mReconnectDelayStartMs = millis();
         setState(WiFiState::Reconnecting);
-    }
-}
-
-void WiFiManager::checkIPv6() {
-    if (millis() - mIPv6PollStartMs >= IPV6_POLL_TIMEOUT_MS) {
-        ESP_LOGW(TAG, "IPv6 SLAAC timeout — giving up");
-        mIPv6Fired = true;
-        return;
-    }
-
-    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (!netif) {
-        mIPv6Fired = true;
-        return;
-    }
-
-    esp_ip6_addr_t addr;
-    if (esp_netif_get_ip6_global(netif, &addr) == ESP_OK) {
-        ESP_LOGI(TAG, "IPv6 SLAAC complete");
-        mIPv6Fired = true;
-        fireCallbacks(mOnIPv6Callbacks);
     }
 }
 

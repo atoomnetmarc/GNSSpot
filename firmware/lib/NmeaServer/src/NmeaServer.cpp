@@ -1,10 +1,10 @@
 /**
  * @file NmeaServer.cpp
- * @brief NMEA-0183 dual-stack TCP server + mDNS — implementation
+ * @brief NMEA-0183 TCP server + mDNS — implementation
  *
- * Raw BSD dual-stack socket on ::10110 accepting IPv4 and IPv6 clients
- * via IPV6_V6ONLY=0. Non-blocking I/O, FreeRTOS task for accept
- * management. Clients disconnected only on write errors. ESPmDNS for
+ * Raw BSD socket on 0.0.0.0:10110 accepting IPv4 clients.
+ * Non-blocking I/O, FreeRTOS task for accept management.
+ * Clients disconnected only on write errors. ESPmDNS for
  * _nmea-0183._tcp service advertisement.
  *
  * @copyright 2026 Marc Ketel
@@ -20,7 +20,6 @@
 #include <errno.h>
 #include <esp_log.h>
 #include <esp_mac.h>
-#include <esp_netif.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -79,10 +78,8 @@ void NmeaServer::start() {
         return;
     }
 
-    logIpv6Addresses();
-
     if (mTcpEnabled) {
-        createDualStackSocket();
+        createSocket();
     }
 
     if (mMdnsEnabled) {
@@ -103,7 +100,7 @@ void NmeaServer::start() {
             ESP_LOGE(TAG, "Server task creation failed");
             mRunning = false;
         } else {
-            ESP_LOGI(TAG, "Server started on ::%u (dual-stack)", NMEA_TCP_PORT);
+            ESP_LOGI(TAG, "Server started on 0.0.0.0:%u", NMEA_TCP_PORT);
         }
     } else {
         ESP_LOGI(TAG, "Server started (TCP disabled, mDNS only)");
@@ -420,41 +417,25 @@ bool NmeaServer::isRunning() const {
     return mRunning;
 }
 
-bool NmeaServer::hasIpv6Global() const {
-    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (!netif) {
-        return false;
-    }
-
-    esp_ip6_addr_t addr;
-    return esp_netif_get_ip6_global(netif, &addr) == ESP_OK;
-}
-
 // ---------------------------------------------------------------------------
-// Dual-stack socket
+// Socket
 // ---------------------------------------------------------------------------
 
-void NmeaServer::createDualStackSocket() {
-    int sock = socket(AF_INET6, SOCK_STREAM, 0);
+void NmeaServer::createSocket() {
+    int sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0) {
         ESP_LOGE(TAG, "socket() failed: errno=%d", errno);
         return;
-    }
-
-    // IPV6_V6ONLY=0 → dual-stack: accepts IPv4 + IPv6 clients
-    int opt = 0;
-    if (setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, &opt, sizeof(opt)) < 0) {
-        ESP_LOGW(TAG, "setsockopt(IPV6_V6ONLY) failed: errno=%d (may be IPv6-only)", errno);
     }
 
     // Reuse address for quick restart
     int reuse = 1;
     setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
 
-    struct sockaddr_in6 addr = {};
-    addr.sin6_family = AF_INET6;
-    addr.sin6_port = htons(NMEA_TCP_PORT);
-    addr.sin6_addr = in6addr_any; // :: — all IPv4/IPv6 interfaces
+    struct sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(NMEA_TCP_PORT);
+    addr.sin_addr.s_addr = INADDR_ANY;
 
     if (bind(sock, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) < 0) {
         ESP_LOGE(TAG, "bind() failed: errno=%d", errno);
@@ -473,7 +454,7 @@ void NmeaServer::createDualStackSocket() {
     fcntl(sock, F_SETFL, flags | O_NONBLOCK);
 
     mListenSock = sock;
-    ESP_LOGI(TAG, "Dual-stack socket created on ::%u", NMEA_TCP_PORT);
+    ESP_LOGI(TAG, "Socket created on 0.0.0.0:%u", NMEA_TCP_PORT);
 }
 
 // ---------------------------------------------------------------------------
@@ -492,7 +473,7 @@ void NmeaServer::closeAllClients() {
 }
 
 void NmeaServer::acceptClient() {
-    struct sockaddr_in6 clientAddr = {};
+    struct sockaddr_in clientAddr = {};
     socklen_t addrLen = sizeof(clientAddr);
 
     int clientSock = accept(mListenSock,
@@ -514,13 +495,8 @@ void NmeaServer::acceptClient() {
     setsockopt(clientSock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
     // Log address
-    char addrStr[INET6_ADDRSTRLEN];
-    if (clientAddr.sin6_family == AF_INET6) {
-        inet_ntop(AF_INET6, &clientAddr.sin6_addr, addrStr, sizeof(addrStr));
-    } else {
-        // IPv4-mapped — extract IPv4 portion
-        inet_ntop(AF_INET6, &clientAddr.sin6_addr, addrStr, sizeof(addrStr));
-    }
+    char addrStr[INET_ADDRSTRLEN];
+    inet_ntop(AF_INET, &clientAddr.sin_addr, addrStr, sizeof(addrStr));
 
     xSemaphoreTake(mClientMutex, portMAX_DELAY);
 
@@ -679,41 +655,6 @@ void NmeaServer::serverLoop() {
 }
 
 // ---------------------------------------------------------------------------
-// IPv6 address logging (lwIP netif direct — ESP-IDF v4.4 compatible)
-// ---------------------------------------------------------------------------
-
-void NmeaServer::logIpv6Addresses() {
-    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (!netif) {
-        ESP_LOGW(TAG, "WiFi STA netif not available");
-        return;
-    }
-
-    // IPv4
-    esp_netif_ip_info_t ip4;
-    if (esp_netif_get_ip_info(netif, &ip4) == ESP_OK) {
-        ESP_LOGI(TAG, "IPv4: " IPSTR, IP2STR(&ip4.ip));
-    }
-
-    // IPv6 link-local
-    esp_ip6_addr_t addr6;
-    if (esp_netif_get_ip6_linklocal(netif, &addr6) == ESP_OK) {
-        char buf[INET6_ADDRSTRLEN];
-        inet_ntop(AF_INET6, &addr6, buf, sizeof(buf));
-        ESP_LOGI(TAG, "IPv6 link-local: %s", buf);
-    }
-
-    // IPv6 global
-    if (esp_netif_get_ip6_global(netif, &addr6) == ESP_OK) {
-        char buf[INET6_ADDRSTRLEN];
-        inet_ntop(AF_INET6, &addr6, buf, sizeof(buf));
-        ESP_LOGI(TAG, "IPv6 global: %s", buf);
-    } else {
-        ESP_LOGI(TAG, "IPv6 global: not yet assigned (waiting for SLAAC)");
-    }
-}
-
-// ---------------------------------------------------------------------------
 // mDNS
 // ---------------------------------------------------------------------------
 
@@ -743,29 +684,11 @@ void NmeaServer::registerMdns() {
     MDNS.addServiceTxt(NMEA_MDNS_SERVICE, NMEA_MDNS_PROTO, "device", Version::Name);
     MDNS.addServiceTxt(NMEA_MDNS_SERVICE, NMEA_MDNS_PROTO, "protocol", "nmea-0183");
 
-    ESP_LOGI(TAG, "mDNS registered: %s (%s.%s.local:%u, A + AAAA)",
+    ESP_LOGI(TAG, "mDNS registered: %s (%s.%s.local:%u)",
              mHostname.c_str(), NMEA_MDNS_SERVICE, NMEA_MDNS_PROTO, NMEA_TCP_PORT);
 }
 
 void NmeaServer::unregisterMdns() {
     MDNS.end();
     ESP_LOGI(TAG, "mDNS unregistered");
-}
-
-void NmeaServer::refreshMdns() {
-    if (!mMdnsEnabled || !mRunning) {
-        return;
-    }
-
-    MDNS.end();
-    if (!MDNS.begin(mHostname.c_str())) {
-        ESP_LOGE(TAG, "mDNS re-begin failed for %s", mHostname.c_str());
-        return;
-    }
-
-    MDNS.addService(NMEA_MDNS_SERVICE, NMEA_MDNS_PROTO, NMEA_TCP_PORT);
-    MDNS.addServiceTxt(NMEA_MDNS_SERVICE, NMEA_MDNS_PROTO, "device", Version::Name);
-    MDNS.addServiceTxt(NMEA_MDNS_SERVICE, NMEA_MDNS_PROTO, "protocol", "nmea-0183");
-
-    ESP_LOGI(TAG, "mDNS refreshed for IPv6 AAAA");
 }

@@ -67,7 +67,7 @@
 | `GpsDataTypes` | `GPSData` struct — shared data contract |
 | `NmeaRingBuffer` | Adapter over FreeRTOS ringbuf — creation, send, receive, drop counting |
 | `NmeaDispatcher` | Ringbuffer consumer — fan-out to `std::function` subscribers |
-| `NmeaServer` | NMEA-0183 TCP server (port 10110) + mDNS advertisement |
+| `NmeaServer` | NMEA-0183 TCP server (port 10110) + mDNS advertisement (IPv4-only) |
 | `NmeaMqttBridge` | Bridge: NmeaDispatcher callback → `IMqttPublisher::publish()` raw NMEA topics |
 | `MqttPublisher` | FreeRTOS task + PubSubClient wrapper — GPS JSON, status, broker connect/reconnect |
 | `StatusCollector` | Polls GPSDataHub, WiFiManager, NmeaServer, MqttPublisher → `StatusData` snapshot |
@@ -110,8 +110,6 @@ WiFiManager
   → onDisconnected callback:
     → NmeaServer.stop()
     → NmeaDispatcher.stop()
-  → onIPv6Ready callback:
-    → NmeaServer.refreshMdns()
 ```
 
 ## Key Design Decisions

@@ -84,8 +84,7 @@ public:
     bool isConnected() const;
 
     /// Publish (or re-publish) the retained device/network topic.
-    /// Called from publishDeviceInfo() on initial MQTT connect, and from
-    /// the IPv6 SLAAC callback to refresh addresses once they become available.
+    /// Called from publishDeviceInfo() on initial MQTT connect.
     void publishNetworkInfo();
 
 private:
@@ -113,7 +112,6 @@ private:
     unsigned long mLastNmeaPublish = 0;
     unsigned long mLastHealthPublish = 0;
     unsigned long mLastNetworkPublish = 0;
-    unsigned int mLastIpv6Count = 0;
     bool mBootInfoPublished = false;
 
     // FreeRTOS task — wacht op GPSDataHub notifications

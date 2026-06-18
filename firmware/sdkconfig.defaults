@@ -1,34 +1,31 @@
-# FreeRTOS Debugging Options
-# Enables built-in FreeRTOS debugging features for ESP32
+#FreeRTOS Debugging Options
+#Enables built - in FreeRTOS debugging features for ESP32
 
-# Enable trace facility (required for vTaskList and task stats)
-CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+#Enable trace facility(required for vTaskList and task stats)
+CONFIG_FREERTOS_USE_TRACE_FACILITY = y
 
-# Enable stats formatting functions (vTaskList, vTaskGetRunTimeStats)
-CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS=y
+#Enable stats formatting functions(vTaskList, vTaskGetRunTimeStats)
+    CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS = y
 
-# Stack overflow checking - Method 2 (thorough, checks entire stack frame)
-CONFIG_FREERTOS_CHECK_STACKOVERFLOW_ALL=y
+#Stack overflow checking - Method 2(thorough, checks entire stack frame)
+        CONFIG_FREERTOS_CHECK_STACKOVERFLOW_ALL = y
 
-# Enable runtime statistics (CPU usage per task)
-CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+#Enable runtime statistics(CPU usage per task)
+            CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS = y
 
-# Use ESP timer for runtime stats (no manual timer setup needed)
-CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y
+#Use ESP timer for runtime stats(no manual timer setup needed)
+                CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER = y
 
-# Log level (0=None, 1=Error, 2=Warn, 3=Info, 4=Debug, 5=Verbose)
-CONFIG_LOG_DEFAULT_LEVEL=4
+#Log level(0 = None, 1 = Error, 2 = Warn, 3 = Info, 4 = Debug, 5 = Verbose)
+                    CONFIG_LOG_DEFAULT_LEVEL = 4
 
-# Per-module log levels (override default)
-# Set to 4 (Debug) for development, reduce to 3 (Info) for production
-CONFIG_LOG_MAXIMUM_LEVEL=5
+#Per - module log levels(override default)
+#Set to 4(Debug) for development, reduce to 3(Info) for production
+    CONFIG_LOG_MAXIMUM_LEVEL = 5
 
-# IPv6 — SLAAC address acquisition, dual-stack TCP, mDNS AAAA
-CONFIG_LWIP_IPV6=y
-CONFIG_LWIP_IPV6_AUTOCONFIG=y
-CONFIG_LWIP_IPV6_RTR_SOLICIT=y
-CONFIG_LWIP_NETIF_LOOPBACK=y
+#IPv6 disabled — IPv4 - only stack
+    CONFIG_LWIP_IPV6 = n
+        CONFIG_LWIP_NETIF_LOOPBACK = y
 
-# TCP connection limits — raised for NMEA_MAX_CLIENTS=10 + headroom
-CONFIG_LWIP_MAX_ACTIVE_TCP=20
-CONFIG_LWIP_MAX_LISTENING_TCP=20
+#TCP connection limits — raised for NMEA_MAX_CLIENTS = 10 + headroom
+            CONFIG_LWIP_MAX_ACTIVE_TCP = 20 CONFIG_LWIP_MAX_LISTENING_TCP = 20

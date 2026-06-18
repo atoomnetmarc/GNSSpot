@@ -191,13 +191,6 @@ void setup() {
         nmeaDispatcher.stop();
         // MQTT: MqttPublisher taskLoop() handles auto-reconnect when WiFi returns
     });
-    wifiManager.onIPv6Ready([&]() {
-        nmeaServer.refreshMdns();
-        if (mqttPub.isConnected()) {
-            mqttPub.publishNetworkInfo();
-        }
-        ESP_LOGI(TAG, "IPv6 SLAAC complete — mDNS AAAA refresh + network re-publish");
-    });
 
     // 8. WebServer + OTA + TFT screenshot + dox-free toggle (async, fire-and-forget)
     webServer.begin(appConfig, wifiManager, &mqttPub, &display, &statusCollector);
