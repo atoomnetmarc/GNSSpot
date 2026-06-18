@@ -23,6 +23,7 @@
 #include "WiFiManager.h"
 
 // Eigen modules
+#include "BiosBoot.h"
 #include "GpsDataHub.h"
 #include "GpsParser.h"
 #include "MqttPublisher.h"
@@ -76,9 +77,9 @@ static WebServer webServer;
 // --- GPS ---
 static GPSDataHub gpsHub;
 static NmeaRingBuffer nmeaRingbuffer;
-
 // --- TFT ---
 static TftDisplay display;
+static BiosBoot biosBoot;
 
 // --- NMEA ---
 static NmeaDispatcher nmeaDispatcher;
@@ -110,6 +111,12 @@ void setup() {
         ESP_LOGE(TAG, "Display init failed");
     }
     display.setBacklight(128);
+
+    // 2b. BIOS boot animation — non-blocking, runs while everything else inits
+    biosBoot.begin(display);
+    biosBoot.onDone([&]() {
+        statusScreen.renderLayout();
+    });
 
     // 3. WiFi — begin() initialiseert poll-based state machine
     wifiManager.begin(appConfig, Version::Name);
@@ -193,16 +200,23 @@ void setup() {
     });
 
     // 8. WebServer + OTA + TFT screenshot + dox-free toggle (async, fire-and-forget)
-    webServer.begin(appConfig, wifiManager, &mqttPub, &display, &statusCollector);
+    webServer.begin(appConfig, wifiManager, &mqttPub, &display, &statusCollector, &biosBoot);
 
-    // 9. TftStatus (M2 — live data, periodic refresh via FreeRTOS task)
-    statusScreen.begin();
-
-    ESP_LOGI(TAG, "Setup complete");
+    // 9. TftStatus (M2) deferred — starts after BIOS boot animation finishes
+    //    See loop() for deferred begin()
+    ESP_LOGI(TAG, "Setup complete (TftStatus deferred)");
 }
 
 void loop() {
     wifiManager.update(); // WiFi state machine + callbacks
     syncNtpIfNeeded(nmeaServer);
+
+    // Deferred TftStatus start — once BIOS boot animation completes
+    static bool statusStarted = false;
+    if (!statusStarted && biosBoot.isDone()) {
+        statusScreen.begin();
+        statusStarted = true;
+    }
+
     // PubSubClient::loop() is now handled by MqttPublisher task (thread-safe)
 }

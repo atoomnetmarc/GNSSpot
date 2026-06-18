@@ -3,11 +3,12 @@
 'use strict';
 
 const API = {
-    config: '/api/config',
-    status: '/api/status',
-    reboot: '/api/reboot',
-    reset:  '/api/reset',
-    ota:    '/api/ota'
+    config:   '/api/config',
+    status:   '/api/status',
+    reboot:   '/api/reboot',
+    reset:    '/api/reset',
+    ota:      '/api/ota',
+    biosboot: '/api/biosboot'
 };
 
 // --- Toast ---
@@ -201,6 +202,13 @@ document.getElementById('btn-ota').addEventListener('click', function(){
     };
 
     xhr.send(file);
+});
+
+// --- BIOS Boot Animation ---
+document.getElementById('btn-biosboot').addEventListener('click', function(){
+    fetch(API.biosboot, {method:'POST'})
+        .then(function(){ toast('BIOS boot animation playing on TFT!'); })
+        .catch(function(){ toast('BIOS boot trigger failed', true); });
 });
 
 // --- Reboot ---

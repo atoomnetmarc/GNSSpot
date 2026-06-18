@@ -1,0 +1,7 @@
+{
+    "name": "BiosBoot",
+    "version": "1.0.0",
+    "description": "Retro BIOS boot animation for GNSSpot — runs in background during startup",
+    "frameworks": ["arduino"],
+    "platforms": ["espressif32"]
+}

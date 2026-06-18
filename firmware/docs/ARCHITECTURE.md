@@ -71,6 +71,7 @@
 | `NmeaMqttBridge` | Bridge: NmeaDispatcher callback → `IMqttPublisher::publish()` raw NMEA topics |
 | `MqttPublisher` | FreeRTOS task + PubSubClient wrapper — GPS JSON, status, broker connect/reconnect |
 | `StatusCollector` | Polls GPSDataHub, WiFiManager, NmeaServer, MqttPublisher → `StatusData` snapshot |
+| `BiosBoot` | Retro BIOS POST animation — runs during startup, non-blocking FreeRTOS task |
 | `TftDisplay` | Low-level ILI9341 adapter via TFT_eSPI |
 | `TftStatus` | CP437 layout renderer — consumes `StatusData`, renders to `TftDisplay` |
 
@@ -81,6 +82,7 @@
 | `gps` | [`lib/Gps/src/GpsParser.cpp`](lib/Gps/src/GpsParser.cpp) | Read Serial2, parse NMEA with TinyGPS++, publish to GPSDataHub + NmeaRingBuffer |
 | `nmeaDisp` | [`lib/NmeaDispatcher/src/NmeaDispatcher.cpp`](lib/NmeaDispatcher/src/NmeaDispatcher.cpp) | Consume NmeaRingBuffer, fan-out to NmeaServer + NmeaMqttBridge |
 | `publisherTask` | [`lib/MqttPublisher/src/MqttPublisher.cpp`](lib/MqttPublisher/src/MqttPublisher.cpp) | Wait on GPSDataHub notifications, publish GPS JSON to MQTT, auto-reconnect |
+| `bios` | [`lib/BiosBoot/src/BiosBoot.cpp`](lib/BiosBoot/src/BiosBoot.cpp) | Retro BIOS boot animation — runs ~8.5s during init, then hands off to TftStatus |
 | `statusTask` | [`lib/TftStatus/src/TftStatus.cpp`](lib/TftStatus/src/TftStatus.cpp) | Periodic TFT refresh — polls StatusCollector, renders StatusData snapshot |
 
 ## Data Flow

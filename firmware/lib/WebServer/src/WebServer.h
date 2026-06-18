@@ -13,6 +13,7 @@
 #include <functional>
 
 class AppConfig;
+class BiosBoot;
 class WiFiManager;
 class MqttPublisher;
 class StatusCollector;
@@ -30,7 +31,7 @@ public:
     WebServer() = default;
     void begin(AppConfig &config, WiFiManager &wifi, MqttPublisher *mqttPub = nullptr,
                TftDisplay *display = nullptr, StatusCollector *statusCollector = nullptr,
-               uint16_t port = 80);
+               BiosBoot *biosBoot = nullptr, uint16_t port = 80);
 
     // Non-copyable
     WebServer(const WebServer &) = delete;
@@ -43,6 +44,7 @@ private:
     MqttPublisher *mMqttPub = nullptr;
     TftDisplay *mDisplay = nullptr;
     StatusCollector *mStatusCollector = nullptr;
+    BiosBoot *mBiosBoot = nullptr;
 
     // Deferred response state for POST body handlers
     bool mConfigSaveSuccess = false;

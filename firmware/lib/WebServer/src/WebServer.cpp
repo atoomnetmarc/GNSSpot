@@ -8,6 +8,7 @@
 
 #include "WebServer.h"
 #include "AppConfig.h"
+#include "BiosBoot.h"
 #include "MqttPublisher.h"
 #include "StatusCollector.h"
 #include "TftDisplay.h"
@@ -27,13 +28,14 @@ static constexpr uint16_t STRIP_H = 16;
 static constexpr uint16_t STRIP_SIZE = SCREENSHOT_W * STRIP_H * 2; // RGB565 = 2 bytes/px
 
 void WebServer::begin(AppConfig &config, WiFiManager &wifi, MqttPublisher *mqttPub,
-                      TftDisplay *display, StatusCollector *statusCollector,
-                      uint16_t port) {
+                       TftDisplay *display, StatusCollector *statusCollector,
+                       BiosBoot *biosBoot, uint16_t port) {
     mConfig = &config;
     mWiFi = &wifi;
     mMqttPub = mqttPub;
     mDisplay = display;
     mStatusCollector = statusCollector;
+    mBiosBoot = biosBoot;
 
     mServer = new AsyncWebServer(port);
 
@@ -147,6 +149,16 @@ void WebServer::setupRoutes() {
 
     mServer->on("/api/reboot", HTTP_POST, [this](AsyncWebServerRequest *request) {
         handleApiReboot(request);
+    });
+
+    // BIOS boot animation trigger
+    mServer->on("/api/biosboot", HTTP_POST, [this](AsyncWebServerRequest *request) {
+        if (mBiosBoot && mDisplay) {
+            mBiosBoot->begin(*mDisplay);
+            request->send(200, "application/json", "{\"ok\":true}");
+        } else {
+            request->send(503, "application/json", "{\"ok\":false}");
+        }
     });
 
     mServer->on("/api/reset", HTTP_POST, [this](AsyncWebServerRequest *request) {
