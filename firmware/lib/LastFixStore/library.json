@@ -1,0 +1,8 @@
+{
+  "name": "LastFixStore",
+  "version": "1.0.0",
+  "description": "NVS-backed cache of the last valid GNSS fix with movement and heartbeat write policy",
+  "dependencies": ["LastFixPolicy"],
+  "frameworks": ["arduino"],
+  "platforms": ["espressif32"]
+}

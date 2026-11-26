@@ -16,6 +16,7 @@
 
 #include "TftStatus.h"
 
+#include "LastFixPolicy.h"
 #include "StatusCollector.h"
 #include "Version.h"
 #include "font_cp437_8x16.h"
@@ -160,7 +161,7 @@ void TftStatus::renderData(const StatusData &data) {
         putStringSprite(spr, 2, titleBuf, C_LABEL);
 
         char timeBuf[16];
-        if (data.gpsValid && data.year > 0) {
+        if (data.clockSynced && data.year > 0) {
             snprintf(timeBuf, sizeof(timeBuf), "%02u:%02u:%02u UTC",
                      data.hour, data.minute, data.second);
         } else {
@@ -178,7 +179,7 @@ void TftStatus::renderData(const StatusData &data) {
 
         // Left: label
         putStringSprite(spr, 1, " Lat:", C_LABEL);
-        if (data.gpsValid && data.latitude > -999000.0) {
+        if ((data.gpsValid || data.hasStoredFix) && data.latitude > -999000.0) {
             snprintf(buf, sizeof(buf), "%.6f", data.latitude);
         } else {
             snprintf(buf, sizeof(buf), "---.------");
@@ -215,7 +216,7 @@ void TftStatus::renderData(const StatusData &data) {
         putCharSprite(spr, 0, DL_VERT);
 
         putStringSprite(spr, 1, " Lon:", C_LABEL);
-        if (data.gpsValid && data.longitude > -999000.0) {
+        if ((data.gpsValid || data.hasStoredFix) && data.longitude > -999000.0) {
             snprintf(buf, sizeof(buf), "%.6f", data.longitude);
         } else {
             snprintf(buf, sizeof(buf), "---.------");
@@ -242,7 +243,7 @@ void TftStatus::renderData(const StatusData &data) {
         putCharSprite(spr, 0, DL_VERT);
 
         putStringSprite(spr, 1, " Alt:", C_LABEL);
-        if (data.gpsValid && data.altitude > -999000.0) {
+        if ((data.gpsValid || data.hasStoredFix) && data.altitude > -999000.0) {
             snprintf(buf, sizeof(buf), "%.1f m", data.altitude);
         } else {
             snprintf(buf, sizeof(buf), "--- m");
@@ -263,10 +264,23 @@ void TftStatus::renderData(const StatusData &data) {
         Display.pushSprite(0, (ROW_GPS_BASE + 2) * FONT_H);
     }
 
-    // ── Row 5: empty spacer ──
+    // ── Row 5: age of the remembered fix ──
     {
         spr.fillSprite(TFT_BLUE);
         putCharSprite(spr, 0, DL_VERT);
+
+        char ageBuf[12];
+        if (data.hasStoredFix) {
+            LastFixPolicy::formatAge(data.fixAgeSec, ageBuf, sizeof(ageBuf));
+        } else {
+            snprintf(ageBuf, sizeof(ageBuf), "--");
+        }
+        putStringSprite(spr, 1, " Age:", C_LABEL);
+        putStringSprite(spr, 7, ageBuf, C_VALUE);
+        if (data.hasStoredFix && !data.gpsValid) {
+            putStringSprite(spr, COL_SPLIT + 2, "cached", C_VALUE);
+        }
+
         putCharSprite(spr, COL_SPLIT, SL_VERT);
         putCharSprite(spr, COLS - 1, DL_VERT);
         Display.pushSprite(0, ROW_GPS_SPACER * FONT_H);

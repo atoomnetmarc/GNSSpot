@@ -1,6 +1,6 @@
 {
   "name": "StatusCollector",
   "version": "1.0.0",
-  "description": "Horizontal split between data gathering and rendering — collects status data from GPSDataHub, WiFiManager, NmeaServer, and MqttPublisher into a plain StatusData struct",
-  "dependencies": []
+  "description": "Horizontal split between data gathering and rendering — collects status data from GPSDataHub, WiFiManager, NmeaServer, MqttPublisher, and the remembered fix into a plain StatusData struct",
+  "dependencies": ["LastFixPolicy"]
 }

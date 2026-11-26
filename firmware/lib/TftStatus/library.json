@@ -2,6 +2,7 @@
     "name": "TftStatus",
     "version": "1.0.0",
     "description": "TFT status screen renderer for GNSSpot — GPS, WiFi, and system status",
+    "dependencies": ["LastFixPolicy"],
     "frameworks": ["arduino"],
     "platforms": ["espressif32"]
 }

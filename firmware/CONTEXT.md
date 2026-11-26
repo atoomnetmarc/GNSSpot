@@ -24,8 +24,14 @@ discussions, ADRs, and code reviews use these terms consistently.
   IMqttPublisher seam.
 
 - **Display Pipeline** — the status rendering path: StatusCollector polls
-  GPSDataHub, WiFiManager, NmeaServer, and MqttPublisher for a StatusData
-  snapshot; TftStatus renders it to TftDisplay on a periodic FreeRTOS tick.
+  GPSDataHub, LastFixStore, WiFiManager, NmeaServer, and MqttPublisher for a
+  StatusData snapshot; TftStatus renders it to TftDisplay on a periodic
+  FreeRTOS tick.
+
+- **Remembered Fix** — the last valid GNSS position persisted in NVS by
+  LastFixStore. It is display-only: when no live fix exists, the TFT shows its
+  coordinates while fix, satellites and HDOP stay `--`. The `Age:` row is
+  always visible: `--` until a fix has been stored, then the stored age.
 
 ## Data Structures
 
@@ -35,8 +41,11 @@ discussions, ADRs, and code reviews use these terms consistently.
   GPSDataHub.
 
 - **StatusData** — a display-oriented snapshot struct aggregating GPS,
-  WiFi, NMEA server, and MQTT state. Produced by StatusCollector; consumed
-  by TftStatus.
+  remembered fix (`hasStoredFix`, `fixAgeSec`), WiFi, NMEA server, and MQTT
+  state. Produced by StatusCollector; consumed by TftStatus.
+
+- **LastFix** — a persisted position snapshot with UTC timestamp. Produced by
+  LastFixStore; consumed by StatusCollector when no live fix is available.
 
 - **NMEA Sentence** — a raw ASCII string conforming to NMEA-0183 format
   (e.g. `$GPGGA,...`). Produced by the GPS module over UART; transported

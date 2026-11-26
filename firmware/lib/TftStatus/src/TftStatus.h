@@ -95,7 +95,7 @@ private:
     static constexpr int16_t ROW_TITLE = 0;          // Title bar outside frame
     static constexpr int16_t ROW_TOP_BORDER = 1;     // ╔══╗ top of double-line frame
     static constexpr int16_t ROW_GPS_BASE = 2;       // GPS left panel + status right panel start
-    static constexpr int16_t ROW_GPS_SPACER = 5;     // Empty spacer row in GPS panel
+    static constexpr int16_t ROW_GPS_SPACER = 5;     // Age row for a remembered fix
     static constexpr int16_t ROW_DIVIDER = 6;        // ╠══╧══╣ divider between GPS and network
     static constexpr int16_t ROW_NET_BASE = 7;       // Network panel start
     static constexpr int16_t ROW_NET_END = 12;       // Network panel end

@@ -19,14 +19,21 @@ class GPSDataHub;
 class WiFiManager;
 class NmeaServer;
 class MqttPublisher;
+class ILastFixStore;
 
 class StatusCollector {
 public:
     StatusCollector(GPSDataHub &gps, WiFiManager &wifi, NmeaServer &nmea,
                     MqttPublisher &mqtt);
 
+    /// Inject the remembered-fix store; without it no cached position is shown
+    void begin(ILastFixStore &lastFix);
+
     /// Poll all data sources and return a StatusData snapshot
     StatusData collect();
+
+    /// Report a completed NTP sync; the flag stays set for this boot
+    void setNtpSynced(bool synced);
 
     /// Enable/disable doxing-free mode (volatile, not persisted)
     void setDoxFreeEnabled(bool enabled);
@@ -47,6 +54,9 @@ private:
     WiFiManager *mWifi = nullptr;
     NmeaServer *mNmea = nullptr;
     MqttPublisher *mMqtt = nullptr;
+    ILastFixStore *mLastFix = nullptr;
+    bool mNtpSynced = false;
+    bool mGpsFixSeen = false;
     bool mDoxFreeEnabled = false;
     bool mShowAPScreen = false;
 

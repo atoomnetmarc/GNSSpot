@@ -25,6 +25,14 @@ struct StatusData {
     float hdop = -1.0f;
     float vdop = -1.0f;
     float pdop = -1.0f;
+
+    // Remembered fix (shown only when there is no live fix)
+    bool hasStoredFix = false;
+    uint32_t fixAgeSec = 0;
+
+    // System clock is usable (NTP sync or a live fix seen this boot)
+    bool clockSynced = false;
+
     uint16_t year = 0;
     uint8_t month = 0;
     uint8_t day = 0;

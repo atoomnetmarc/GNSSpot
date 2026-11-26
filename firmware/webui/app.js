@@ -58,9 +58,6 @@ function loadConfig() {
             setCheck('cfg-nmea_tcp', cfg.nmea_tcp);
             setCheck('cfg-nmea_mdns', cfg.nmea_mdns);
             setCheck('cfg-nmea_mqtt', cfg.nmea_mqtt);
-            setVal('cfg-fallback_lat', cfg.fallback_lat || '');
-            setVal('cfg-fallback_lon', cfg.fallback_lon || '');
-            setVal('cfg-fallback_alt', cfg.fallback_alt || '');
             setVal('cfg-ap_password', cfg.ap_password);
         })
         .catch(function(e){ toast('Failed to load config', true); });
@@ -89,9 +86,6 @@ function saveConfig(section) {
     body.nmea_tcp = document.getElementById('cfg-nmea_tcp').checked;
     body.nmea_mdns = document.getElementById('cfg-nmea_mdns').checked;
     body.nmea_mqtt = document.getElementById('cfg-nmea_mqtt').checked;
-    body.fallback_lat = Number(document.getElementById('cfg-fallback_lat').value) || 0;
-    body.fallback_lon = Number(document.getElementById('cfg-fallback_lon').value) || 0;
-    body.fallback_alt = Number(document.getElementById('cfg-fallback_alt').value) || 0;
     body.ap_password = document.getElementById('cfg-ap_password').value;
 
     fetch(API.config, {

@@ -8,10 +8,14 @@
 
 #include "StatusCollector.h"
 
+#include "ILastFixStore.h"
+#include "LastFixPolicy.h"
+
 #include <GpsDataHub.h>
 #include <MqttPublisher.h>
 #include <NmeaServer.h>
 #include <WiFiManager.h>
+#include <time.h>
 
 // ---------------------------------------------------------------------------
 // Constructor
@@ -22,6 +26,10 @@ StatusCollector::StatusCollector(GPSDataHub &gps, WiFiManager &wifi, NmeaServer 
     : mGps(&gps), mWifi(&wifi), mNmea(&nmea), mMqtt(&mqtt) {
 }
 
+void StatusCollector::begin(ILastFixStore &lastFix) {
+    mLastFix = &lastFix;
+}
+
 // ---------------------------------------------------------------------------
 // collect() — polls all data sources, returns snapshot
 // ---------------------------------------------------------------------------
@@ -30,6 +38,7 @@ StatusData StatusCollector::collect() {
     StatusData data;
 
     // --- GPS ---
+    const time_t now = time(nullptr);
     if (mGps) {
         GPSData gps = mGps->getLatestData();
         data.gpsValid = gps.Valid;
@@ -47,6 +56,41 @@ StatusData StatusCollector::collect() {
         data.hour = gps.Hour;
         data.minute = gps.Minute;
         data.second = gps.Second;
+
+        if (gps.Valid && gps.FixType != GPSData::GpsFixType::NONE) {
+            mGpsFixSeen = true;
+            if (mLastFix) {
+                mLastFix->observe(gps.Latitude, gps.Longitude, gps.Altitude, now);
+            }
+        }
+    }
+
+    // --- Remembered fix: age is always available, coordinates only without a live fix ---
+    if (mLastFix) {
+        const LastFix stored = mLastFix->get();
+        if (stored.valid) {
+            data.hasStoredFix = true;
+            data.fixAgeSec = LastFixPolicy::ageSeconds(stored, now);
+            if (!data.gpsValid) {
+                data.latitude = stored.latitude;
+                data.longitude = stored.longitude;
+                data.altitude = static_cast<float>(stored.altitude);
+            }
+        }
+    }
+
+    // --- Clock for the title bar: system time once NTP or a live fix synced it ---
+    data.clockSynced = mNtpSynced || mGpsFixSeen;
+    if (!data.gpsValid && data.clockSynced) {
+        struct tm *utc = gmtime(&now);
+        if (utc != nullptr) {
+            data.year = static_cast<uint16_t>(utc->tm_year + 1900);
+            data.month = static_cast<uint8_t>(utc->tm_mon + 1);
+            data.day = static_cast<uint8_t>(utc->tm_mday);
+            data.hour = static_cast<uint8_t>(utc->tm_hour);
+            data.minute = static_cast<uint8_t>(utc->tm_min);
+            data.second = static_cast<uint8_t>(utc->tm_sec);
+        }
     }
 
     // --- WiFi ---
@@ -92,6 +136,16 @@ StatusData StatusCollector::collect() {
 }
 
 // ---------------------------------------------------------------------------
+// Clock validity
+// ---------------------------------------------------------------------------
+
+void StatusCollector::setNtpSynced(bool synced) {
+    if (synced) {
+        mNtpSynced = true;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Doxing-free mode (volatile)
 // ---------------------------------------------------------------------------
 
@@ -120,14 +174,18 @@ bool StatusCollector::getShowAPScreen() const {
 // ---------------------------------------------------------------------------
 
 void StatusCollector::sanitize(StatusData &data) {
-    // GPS
-    data.gpsValid = true;
+    // GPS — keep the live/cached distinction intact while hiding real coordinates
     data.latitude = 52.133438;
     data.longitude = 6.006702;
     data.altitude = 42.0F;
-    data.fixType = GPSData::GpsFixType::D3;
-    data.satellites = 12;
-    data.hdop = 0.8F;
+    if (data.gpsValid) {
+        data.fixType = GPSData::GpsFixType::D3;
+        data.satellites = 12;
+        data.hdop = 0.8F;
+    } else {
+        data.hasStoredFix = true;
+        data.fixAgeSec = 7200;
+    }
 
     // Time
     data.year = 2026;

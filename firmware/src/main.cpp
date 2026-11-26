@@ -26,6 +26,7 @@
 #include "BiosBoot.h"
 #include "GpsDataHub.h"
 #include "GpsParser.h"
+#include "LastFixStore.h"
 #include "MqttPublisher.h"
 #include "NmeaDispatcher.h"
 #include "NmeaMqttBridge.h"
@@ -37,21 +38,22 @@
 
 static const char *TAG = "main";
 
-// NTP sync — once per 24h, time forwarded to NmeaServer for fallback sentences
+// NTP sync — once per 24h, keeps the system clock available when GPS has no fix
 static constexpr unsigned long NTP_SYNC_INTERVAL_MS = 24UL * 3600UL * 1000UL;
 static unsigned long lastNtpSyncMs = 0;
 static bool ntpSynced = false;
+static bool ntpEverSynced = false;
 
-static void syncNtpIfNeeded(NmeaServer &nmeaServer) {
+static void syncNtpIfNeeded() {
     unsigned long now = millis();
 
     // Wait for SNTP to complete
     if (!ntpSynced) {
         if (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
             ntpSynced = true;
+            ntpEverSynced = true;
             lastNtpSyncMs = now;
             time_t t = time(nullptr);
-            nmeaServer.setSystemTime(t);
             struct tm *utc = gmtime(&t);
             ESP_LOGI(TAG, "NTP synced — system time: %04d-%02d-%02dT%02d:%02d:%02dZ",
                      utc->tm_year + 1900, utc->tm_mon + 1, utc->tm_mday,
@@ -91,7 +93,10 @@ static PubSubClient mqttClient(mqttWiFiClient);
 static MqttPublisher mqttPub;
 static NmeaMqttBridge nmeaMqttBridge(mqttPub);
 
-// --- StatusCollector (M5 — gathers data from four sources for TftStatus) ---
+// --- Remembered fix cache ---
+static LastFixStore lastFixStore;
+
+// --- StatusCollector (M5 — gathers data from five sources for TftStatus) ---
 static StatusCollector statusCollector(gpsHub, wifiManager, nmeaServer, mqttPub);
 
 // --- TftStatus (M2 — live data, owns FreeRTOS refresh task) ---
@@ -106,6 +111,9 @@ void setup() {
     // 1. Config laden (genereert OTA/AP password bij eerste boot)
     appConfig.begin();
     appConfig.loadAll();
+
+    lastFixStore.begin();
+    statusCollector.begin(lastFixStore);
 
     // 2. Display
     if (!display.begin()) {
@@ -155,10 +163,6 @@ void setup() {
 
     // 6. NmeaServer — initializes mutex + unique mDNS hostname (needed for MQTT DeviceInfo)
     nmeaServer.begin(Version::Name);
-    nmeaServer.setFallbackPosition(
-        appConfig.getFallbackLatitude(),
-        appConfig.getFallbackLongitude(),
-        appConfig.getFallbackAltitude());
 
     // 7. MqttPublisher — begin() creeert FreeRTOS task + GPSDataHub subscription
     {
@@ -175,7 +179,7 @@ void setup() {
 
     // 8. WiFi callbacks — start/stop NMEA dispatcher + server, MQTT connect
     wifiManager.onConnected([&]() {
-        // Start NTP sync for fallback NMEA time
+        // Start NTP sync for the system clock
         configTzTime("UTC", "pool.ntp.org", "time.nist.gov");
         ESP_LOGI(TAG, "NTP sync started");
 
@@ -210,7 +214,8 @@ void setup() {
 
 void loop() {
     wifiManager.update(); // WiFi state machine + callbacks
-    syncNtpIfNeeded(nmeaServer);
+    syncNtpIfNeeded();
+    statusCollector.setNtpSynced(ntpEverSynced);
 
     // Deferred TftStatus start — once BIOS boot animation completes
     static bool statusStarted = false;

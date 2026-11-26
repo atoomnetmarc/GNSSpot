@@ -65,12 +65,14 @@
 | `GpsDataAssembler` | Pure function — extracts `GPSData` from `TinyGPSPlus` (host-testable) |
 | `GpsDataHub` | Thread-safe GPSData pub/sub with FreeRTOS task notification |
 | `GpsDataTypes` | `GPSData` struct — shared data contract |
+| `LastFixPolicy` | Pure write policy, age helpers and `ILastFixStore` seam (host-testable) |
+| `LastFixStore` | NVS-backed last valid fix using `LastFixPolicy` |
 | `NmeaRingBuffer` | Adapter over FreeRTOS ringbuf — creation, send, receive, drop counting |
 | `NmeaDispatcher` | Ringbuffer consumer — fan-out to `std::function` subscribers |
 | `NmeaServer` | NMEA-0183 TCP server (port 10110) + mDNS advertisement (IPv4-only) |
 | `NmeaMqttBridge` | Bridge: NmeaDispatcher callback → `IMqttPublisher::publish()` raw NMEA topics |
 | `MqttPublisher` | FreeRTOS task + PubSubClient wrapper — GPS JSON, status, broker connect/reconnect |
-| `StatusCollector` | Polls GPSDataHub, WiFiManager, NmeaServer, MqttPublisher → `StatusData` snapshot |
+| `StatusCollector` | Polls GPSDataHub, LastFixStore, WiFiManager, NmeaServer, MqttPublisher → `StatusData` snapshot |
 | `BiosBoot` | Retro BIOS POST animation — runs during startup, non-blocking FreeRTOS task |
 | `TftDisplay` | Low-level ILI9341 adapter via TFT_eSPI |
 | `TftStatus` | CP437 layout renderer — consumes `StatusData`, renders to `TftDisplay` |
@@ -100,6 +102,17 @@ Serial2 (U-blox)
         → NmeaServer (TCP port 10110)
         → NmeaMqttBridge → IMqttPublisher::publish() (raw NMEA MQTT topic)
   → TftStatus ← StatusCollector ← GPSDataHub.getLatestData()
+                StatusCollector → LastFixStore.observe() (valid fix only)
+                StatusCollector ← LastFixStore.get() (no live fix)
+```
+
+### Remembered Fix
+```
+Valid GPSData (fix != NONE)
+  → LastFixStore.observe(lat, lon, alt, UTC now)
+    → write when: no stored fix, or (>100 m and >=1 h), or >=24 h heartbeat
+  → NVS namespace "gnsspot_fix" (lf_lat, lf_lon, lf_alt, lf_time)
+  → StatusData.hasStoredFix + fixAgeSec → TftStatus age row
 ```
 
 ### WiFi State Machine
@@ -124,3 +137,5 @@ WiFiManager
 - **IMqttPublisher interface**: Enables mock-based testing — two real adapters (`MqttPublisher` for JSON, `NmeaMqttBridge` for raw NMEA)
 - **StatusCollector horizontal split**: Data gathering and rendering are separate concerns — `renderData(StatusData)` is a pure function, testable without hardware
 - **GpsDataAssembler pure function**: GPS data extraction is separated from I/O concerns, host-testable with recorded NMEA sentences
+- **Remembered fix is display-only**: `LastFixStore` never feeds NMEA output; a cached position is shown with `--` for fix, satellites and HDOP plus an explicit age
+- **Bounded NVS writes**: movement >100 m is rate-limited to one write per hour, with a 24 h heartbeat for stationary devices

@@ -1,0 +1,6 @@
+{
+  "name": "LastFixPolicy",
+  "version": "1.0.0",
+  "description": "Pure last-fix write policy, age helpers, and storage interface — host-testable",
+  "dependencies": []
+}
