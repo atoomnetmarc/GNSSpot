@@ -100,6 +100,7 @@ static TftStatus statusScreen(display, statusCollector);
 // --- Setup ---
 void setup() {
     Serial.begin(115200);
+    esp_log_level_set("*", ESP_LOG_VERBOSE);
     ESP_LOGI(TAG, "%s starting...", Version::Name);
 
     // 1. Config laden (genereert OTA/AP password bij eerste boot)

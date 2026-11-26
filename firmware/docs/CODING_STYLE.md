@@ -195,6 +195,10 @@ static const char *TAG = "AppConfig";
 ESP_LOGI(TAG, "Config loaded — SSID: %s, MQTT broker: %s", ssid.c_str(), broker.c_str());
 ```
 
+### Log verbosity
+
+All project logging uses `ESP_LOGx`. Arduino-ESP32 3.x normally redefines those macros to Arduino `log_x()` calls, which are gated by `CORE_DEBUG_LEVEL`. To keep the native ESP-IDF logger, `-DUSE_ESP_IDF_LOG` is set in [`../platformio.ini`](../platformio.ini). Verbosity is then set in two places: `-DLOG_LOCAL_LEVEL=5` compiles the messages into the binary, and `esp_log_level_set("*", ESP_LOG_VERBOSE)` in [`../src/main.cpp`](../src/main.cpp) enables them at runtime. `sdkconfig.defaults` is not applied to Arduino builds because the framework ships precompiled SDK config headers. Arduino/library `log_x()` output stays at the framework default.
+
 ## Web UI Content
 
 The WebServer serves static gzipped HTML/CSS/JS from PROGMEM via a pre-build [`tools/generate_webui_header.py`](tools/generate_webui_header.py) script. No runtime template processing is used — all web content is pre-compressed and embedded as `WEBUI_*` byte arrays in `WebContent.h`.
