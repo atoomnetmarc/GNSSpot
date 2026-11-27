@@ -1,4 +1,4 @@
-# ADR-007: Display-Only Last-Fix Cache
+# ADR-007: Last-Fix Cache
 
 **Status**: Accepted
 
@@ -22,9 +22,13 @@ inside such a claim would make the claim more convincing, not less.
   TFT renders fix, satellites, HDOP and time as `--`. The `Age:` row under
   `Alt` is always present: `--` when no fix was ever stored, otherwise the
   stored fix age in seconds, minutes, hours or days, including after reboot.
-- The cache never feeds NMEA output. Generated no-fix GGA/RMC sentences, the
-  `fb_*` configuration keys and their WebUI fields are removed. NTP sync stays
-  as the system clock source when GNSS has no fix.
+- The cache never feeds NMEA output. NTP sync stays as the system clock source
+  when GNSS has no fix.
+- `MqttPublisher` publishes the last known position to `{topicBase}/gnss/last`
+  as a retained JSON message with `lat`, `lon`, `alt` and `time` (ISO 8601 UTC).
+  Every valid GNSS update refreshes it. On MQTT connect the live fix is used
+  when available, otherwise the cached fix. Invalid fixes never overwrite the
+  retained value.
 - Dox-free mode replaces cached coordinates with fake values without turning
   the cached state into a live fix.
 - The title-bar clock uses GPS time while a fix is live and system time once
@@ -34,12 +38,12 @@ inside such a claim would make the claim more convincing, not less.
 
 ## Consequences
 
-- A stale position is always visibly labelled `cached` and carries an age.
+- A stale position is always visibly labelled `cached` and carries an age on
+  the TFT.
 - NVS wear is bounded to at most one write per hour while moving and one per
   day while stationary.
-- TCP clients receive no position until a real fix arrives; consumers that
-  relied on generated fallback sentences must use the cached position from
-  the display or their own history.
+- TCP clients receive no position until a real fix arrives; MQTT clients can
+  subscribe to the retained `{topicBase}/gnss/last` for the last known position.
 - Config API clients sending `fallback_lat`, `fallback_lon` or `fallback_alt`
   are ignored; old NVS keys remain unused on upgraded devices.
 - The write policy and age formatting are pure functions with host tests in

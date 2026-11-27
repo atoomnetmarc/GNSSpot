@@ -33,6 +33,7 @@
 │  │  GPSDataHub → MqttPublisher (FreeRTOS)            │           │
 │  │            → PubSubClient                         │           │
 │  │            → JSON (GPSData) topics                │           │
+│  │            → retained gnss/last (last fix)        │           │
 │  │  NmeaDispatcher → NmeaMqttBridge → IMqttPublisher │           │
 │  │            → raw NMEA topics                      │           │
 │  └───────────────────────────────────────────────────┘           │
@@ -96,7 +97,7 @@ Serial2 (U-blox)
     → TinyGPS++ encode
     → GpsDataAssembler::assemble() (pure function)
     → GPSDataHub.publish(GPSData)
-      → MqttPublisher (JSON via GPSDataHub notification)
+      → MqttPublisher (JSON + retained gnss/last via GPSDataHub notification)
     → NmeaRingBuffer.send() (raw NMEA)
       → NmeaDispatcher
         → NmeaServer (TCP port 10110)
@@ -113,6 +114,7 @@ Valid GPSData (fix != NONE)
     → write when: no stored fix, or (>100 m and >=1 h), or >=24 h heartbeat
   → NVS namespace "gnsspot_fix" (lf_lat, lf_lon, lf_alt, lf_time)
   → StatusData.hasStoredFix + fixAgeSec → TftStatus age row
+  → MqttPublisher → gnss/last (retained, on connect when no live fix)
 ```
 
 ### WiFi State Machine
@@ -137,5 +139,5 @@ WiFiManager
 - **IMqttPublisher interface**: Enables mock-based testing — two real adapters (`MqttPublisher` for JSON, `NmeaMqttBridge` for raw NMEA)
 - **StatusCollector horizontal split**: Data gathering and rendering are separate concerns — `renderData(StatusData)` is a pure function, testable without hardware
 - **GpsDataAssembler pure function**: GPS data extraction is separated from I/O concerns, host-testable with recorded NMEA sentences
-- **Remembered fix is display-only**: `LastFixStore` never feeds NMEA output; a cached position is shown with `--` for fix, satellites and HDOP plus an explicit age
+- **Remembered fix never feeds NMEA output**: a cached position is shown with `--` for fix, satellites and HDOP plus an explicit age, and is published as retained state on `{topicBase}/gnss/last`
 - **Bounded NVS writes**: movement >100 m is rate-limited to one write per hour, with a 24 h heartbeat for stationary devices

@@ -4,8 +4,9 @@
  *
  * Publiceert GNSS-data naar een MQTT-broker:
  *   - {prefix}/gnss      — geparste data als JSON (QoS 0)
+ *   - {prefix}/gnss/last — laatste positie als JSON (retained)
  *   - {prefix}/status    — retained "online"/"offline" (LWT)
- *   - {prefix}/device/*  — 6 retained discovery topics (published once on connect)
+ *   - {prefix}/device/…  — 6 retained discovery topics (published once on connect)
  *   - {prefix}/wifi/rssi — periodic RSSI (30s)
  *   - {prefix}/server/nmea — periodic NMEA stats (10s)
  *   - {prefix}/system/health — periodic health (60s)
@@ -18,6 +19,7 @@
 
 #pragma once
 
+#include "ILastFixStore.h"
 #include "IMqttPublisher.h"
 #include "Version.h"
 #include <Arduino.h>
@@ -41,6 +43,7 @@ struct DeviceInfo {
     bool nmeaMdnsEnabled = true;
     bool nmeaMqttEnabled = true;
     NmeaServer *nmeaServer = nullptr;
+    ILastFixStore *lastFixStore = nullptr;
 };
 
 /**
@@ -127,8 +130,14 @@ private:
     void publishNmeaStats();
     void publishSystemHealth();
 
+    // Last-known position (retained — refreshed on every valid GNSS update)
+    void publishLastFix(const GPSData &data);
+    void publishStoredLastFix();
+    void publishLastFixPosition(double latitude, double longitude, double altitude, const char *time);
+
     // JSON serialisatie
     String serializeGpsData(const GPSData &data) const;
+    String serializeLastFix(double latitude, double longitude, double altitude, const char *time) const;
 
     // Topic builder
     String buildTopic(const char *suffix) const;

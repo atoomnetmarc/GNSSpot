@@ -174,6 +174,7 @@ void setup() {
         deviceInfo.nmeaMdnsEnabled = appConfig.getNmeaMdnsEnabled();
         deviceInfo.nmeaMqttEnabled = appConfig.getNmeaMqttEnabled();
         deviceInfo.nmeaServer = &nmeaServer;
+        deviceInfo.lastFixStore = &lastFixStore;
         mqttPub.begin(mqttClient, appConfig.getMqttTopicBase(), gpsHub, deviceInfo);
     }
 

@@ -14,6 +14,7 @@
 #include <esp_log.h>
 #include <esp_mac.h>
 #include <esp_system.h>
+#include <time.h>
 
 static const char *TAG = "MqttPublisher";
 
@@ -59,6 +60,7 @@ void MqttPublisher::begin(PubSubClient &mqttClient, const String &topicBase, GPS
 void MqttPublisher::onMqttConnected() {
     publishStatus("online");
     publishDeviceInfo();
+    publishStoredLastFix();
 }
 
 bool MqttPublisher::connect(const String &broker, uint16_t port, const String &user, const String &pass) {
@@ -338,6 +340,7 @@ void MqttPublisher::taskLoop() {
             if (mGpsHub) {
                 GPSData data = mGpsHub->getLatestData();
                 publishParsed(data);
+                publishLastFix(data);
             }
         }
 
@@ -426,7 +429,7 @@ String MqttPublisher::serializeGpsData(const GPSData &data) const {
     doc["course"] = data.CourseDeg;
 
     // ISO 8601 UTC timestamp
-    char timeBuf[21];
+    char timeBuf[32];
     snprintf(timeBuf, sizeof(timeBuf), "%04u-%02u-%02uT%02u:%02u:%02uZ",
              data.Year, data.Month, data.Day,
              data.Hour, data.Minute, data.Second);
@@ -435,6 +438,70 @@ String MqttPublisher::serializeGpsData(const GPSData &data) const {
     String result;
     serializeJson(doc, result);
     return result;
+}
+
+String MqttPublisher::serializeLastFix(double latitude, double longitude, double altitude, const char *time) const {
+    JsonDocument doc;
+    doc["lat"] = latitude;
+    doc["lon"] = longitude;
+    doc["alt"] = altitude;
+    doc["time"] = time;
+
+    String result;
+    serializeJson(doc, result);
+    return result;
+}
+
+// ---------------------------------------------------------------------------
+// Last-known position (retained)
+// ---------------------------------------------------------------------------
+
+void MqttPublisher::publishLastFix(const GPSData &data) {
+    if (!data.Valid || data.FixType == GPSData::GpsFixType::NONE) {
+        return; // Invalid data must never overwrite the retained last-known position
+    }
+
+    char timeBuf[32];
+    snprintf(timeBuf, sizeof(timeBuf), "%04u-%02u-%02uT%02u:%02u:%02uZ",
+             data.Year, data.Month, data.Day, data.Hour, data.Minute, data.Second);
+    publishLastFixPosition(data.Latitude, data.Longitude, data.Altitude, timeBuf);
+}
+
+void MqttPublisher::publishStoredLastFix() {
+    if (mGpsHub) {
+        const GPSData data = mGpsHub->getLatestData();
+        if (data.Valid && data.FixType != GPSData::GpsFixType::NONE) {
+            publishLastFix(data);
+            return;
+        }
+    }
+
+    if (!mDeviceInfo.lastFixStore) {
+        return;
+    }
+
+    const LastFix stored = mDeviceInfo.lastFixStore->get();
+    if (!stored.valid) {
+        return;
+    }
+
+    const time_t timestamp = stored.timestamp;
+    const struct tm *utc = gmtime(&timestamp);
+    if (utc == nullptr) {
+        return;
+    }
+
+    char timeBuf[32];
+    if (strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%dT%H:%M:%SZ", utc) == 0) {
+        return;
+    }
+    publishLastFixPosition(stored.latitude, stored.longitude, stored.altitude, timeBuf);
+}
+
+void MqttPublisher::publishLastFixPosition(double latitude, double longitude, double altitude, const char *time) {
+    const String json = serializeLastFix(latitude, longitude, altitude, time);
+    const String topic = buildTopic("gnss/last");
+    publish(topic.c_str(), json.c_str(), true);
 }
 
 // ---------------------------------------------------------------------------
