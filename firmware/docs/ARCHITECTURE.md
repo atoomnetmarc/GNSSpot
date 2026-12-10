@@ -71,7 +71,7 @@
 | `LastFixStore` | NVS-backed last valid fix using `LastFixPolicy` |
 | `NmeaRingBuffer` | Adapter over FreeRTOS ringbuf — creation, send, receive, drop counting |
 | `NmeaDispatcher` | Ringbuffer consumer — fan-out to `std::function` subscribers |
-| `NmeaServer` | NMEA-0183 TCP server (port 10110) + mDNS advertisement (IPv4-only) |
+| `NmeaServer` | NMEA-0183 TCP server (port 10110) + mDNS advertisement (dual-stack IPv4/IPv6) |
 | `NmeaMqttBridge` | Bridge: NmeaDispatcher callback → `IMqttPublisher::publish()` raw NMEA topics |
 | `MqttPublisher` | FreeRTOS task + PubSubClient wrapper — GPS JSON, status, broker connect/reconnect |
 | `StatusCollector` | Polls GPSDataHub, LastFixStore, WiFiManager, NmeaServer, MqttPublisher → `StatusData` snapshot |

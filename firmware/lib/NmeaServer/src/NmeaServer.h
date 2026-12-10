@@ -2,8 +2,8 @@
  * @file NmeaServer.h
  * @brief NMEA-0183 TCP server + mDNS advertisement
  *
- * Streams NMEA sentences to connected TCP clients (IPv4) on port 10110.
- * Advertises via mDNS _nmea-0183._tcp with A record.
+ * Streams NMEA sentences to connected TCP clients (IPv4 and IPv6) on port 10110.
+ * Advertises via mDNS _nmea-0183._tcp with A and AAAA records.
  * Receives sentences from NmeaDispatcher via onNmeaSentence() callback.
  *
  * @copyright 2026 Marc Ketel

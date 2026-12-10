@@ -114,7 +114,7 @@ private:
     unsigned long mLastRssiPublish = 0;
     unsigned long mLastNmeaPublish = 0;
     unsigned long mLastHealthPublish = 0;
-    unsigned long mLastNetworkPublish = 0;
+    IPAddress mPublishedIpv6;
     bool mBootInfoPublished = false;
 
     // FreeRTOS task — wacht op GPSDataHub notifications

@@ -36,6 +36,9 @@ void WiFiManager::onStopAP(WiFiCallback cb) {
 void WiFiManager::begin(AppConfig &config, const char *apPrefix) {
     mConfig = &config;
     mAPPrefix = apPrefix;
+    // The core adds the IPv6 link-local address on each STA connect and AP start; SLAAC adds the global address
+    WiFi.enableIPv6();
+    WiFi.softAPenableIPv6();
     // No WiFi.onEvent() — poll-based only, no event dependency
     ESP_LOGI(TAG, "WiFiManager initialized (poll-based)");
 }

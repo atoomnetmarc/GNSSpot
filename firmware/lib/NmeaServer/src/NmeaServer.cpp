@@ -2,7 +2,7 @@
  * @file NmeaServer.cpp
  * @brief NMEA-0183 TCP server + mDNS — implementation
  *
- * Raw BSD socket on 0.0.0.0:10110 accepting IPv4 clients.
+ * Raw BSD dual-stack socket on [::]:10110 accepting IPv4 and IPv6 clients.
  * Non-blocking I/O, FreeRTOS task for accept management.
  * Clients disconnected only on write errors. ESPmDNS for
  * _nmea-0183._tcp service advertisement.
@@ -97,7 +97,7 @@ void NmeaServer::start() {
             ESP_LOGE(TAG, "Server task creation failed");
             mRunning = false;
         } else {
-            ESP_LOGI(TAG, "Server started on 0.0.0.0:%u", NMEA_TCP_PORT);
+            ESP_LOGI(TAG, "Server started on [::]:%u", NMEA_TCP_PORT);
         }
     } else {
         ESP_LOGI(TAG, "Server started (TCP disabled, mDNS only)");
@@ -303,20 +303,24 @@ bool NmeaServer::isRunning() const {
 // ---------------------------------------------------------------------------
 
 void NmeaServer::createSocket() {
-    int sock = socket(AF_INET, SOCK_STREAM, 0);
+    int sock = socket(AF_INET6, SOCK_STREAM, 0);
     if (sock < 0) {
         ESP_LOGE(TAG, "socket() failed: errno=%d", errno);
         return;
     }
 
+    // IPV6_V6ONLY=0 accepts IPv4 clients on the IPv6 socket
+    int v6only = 0;
+    setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, sizeof(v6only));
+
     // Reuse address for quick restart
     int reuse = 1;
     setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
 
-    struct sockaddr_in addr = {};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(NMEA_TCP_PORT);
-    addr.sin_addr.s_addr = INADDR_ANY;
+    struct sockaddr_in6 addr = {};
+    addr.sin6_family = AF_INET6;
+    addr.sin6_port = htons(NMEA_TCP_PORT);
+    addr.sin6_addr = in6addr_any;
 
     if (bind(sock, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) < 0) {
         ESP_LOGE(TAG, "bind() failed: errno=%d", errno);
@@ -335,7 +339,7 @@ void NmeaServer::createSocket() {
     fcntl(sock, F_SETFL, flags | O_NONBLOCK);
 
     mListenSock = sock;
-    ESP_LOGI(TAG, "Socket created on 0.0.0.0:%u", NMEA_TCP_PORT);
+    ESP_LOGI(TAG, "Socket created on [::]:%u", NMEA_TCP_PORT);
 }
 
 // ---------------------------------------------------------------------------
@@ -354,7 +358,7 @@ void NmeaServer::closeAllClients() {
 }
 
 void NmeaServer::acceptClient() {
-    struct sockaddr_in clientAddr = {};
+    struct sockaddr_storage clientAddr = {};
     socklen_t addrLen = sizeof(clientAddr);
 
     int clientSock = accept(mListenSock,
@@ -376,8 +380,12 @@ void NmeaServer::acceptClient() {
     setsockopt(clientSock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
     // Log address
-    char addrStr[INET_ADDRSTRLEN];
-    inet_ntop(AF_INET, &clientAddr.sin_addr, addrStr, sizeof(addrStr));
+    char addrStr[INET6_ADDRSTRLEN];
+    if (clientAddr.ss_family == AF_INET) {
+        inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in *>(&clientAddr)->sin_addr, addrStr, sizeof(addrStr));
+    } else {
+        inet_ntop(AF_INET6, &reinterpret_cast<sockaddr_in6 *>(&clientAddr)->sin6_addr, addrStr, sizeof(addrStr));
+    }
 
     xSemaphoreTake(mClientMutex, portMAX_DELAY);
 

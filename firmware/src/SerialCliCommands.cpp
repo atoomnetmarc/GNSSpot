@@ -86,6 +86,7 @@ namespace {
         cli.writef("wifi: %s\r\n", wifiStateString(ctx.wifi.getState()));
         if (ctx.wifi.isConnected()) {
             cli.writef("ip: %s\r\n", WiFi.localIP().toString().c_str());
+            cli.writef("ip6: %s\r\n", WiFi.globalIPv6().toString().c_str());
         }
         cli.writef("config ap: %s\r\n", ctx.portal.isApActive() ? ctx.portal.apName() : "off");
         cli.writef("mqtt: %s\r\n", ctx.mqtt.isConnected() ? "connected" : "disconnected");
@@ -108,6 +109,8 @@ namespace {
                 cli.writef("sta: ssid='%s', channel=%d, rssi=%d\r\n", WiFi.SSID().c_str(),
                            static_cast<int>(WiFi.channel()), static_cast<int>(WiFi.RSSI()));
                 cli.writef("ip: %s\r\n", WiFi.localIP().toString().c_str());
+                cli.writef("ip6: %s\r\n", WiFi.globalIPv6().toString().c_str());
+                cli.writef("ip6 link-local: %s\r\n", WiFi.linkLocalIPv6().toString().c_str());
             }
             return;
         }

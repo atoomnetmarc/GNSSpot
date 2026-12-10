@@ -217,7 +217,7 @@ void MqttPublisher::publishDeviceInfo() {
         publish(topic.c_str(), mDeviceInfo.hostname.c_str(), true);
     }
 
-    // 2. {base}/device/network — also re-publishable on IPv6 SLAAC completion
+    // 2. {base}/device/network — re-published when the global IPv6 address changes
     publishNetworkInfo();
 
     // 3. {base}/device/version
@@ -272,6 +272,12 @@ void MqttPublisher::publishNetworkInfo() {
     JsonDocument netDoc;
     netDoc["hostname"] = mDeviceInfo.hostname;
     netDoc["ipv4"] = WiFi.localIP().toString();
+    mPublishedIpv6 = WiFi.globalIPv6();
+    JsonArray ipv6 = netDoc["ipv6"].to<JsonArray>();
+    ipv6.add(WiFi.linkLocalIPv6().toString());
+    if (mPublishedIpv6 != IN6ADDR_ANY) {
+        ipv6.add(mPublishedIpv6.toString());
+    }
     netDoc["mode"] = (WiFi.getMode() == WIFI_MODE_AP) ? "AP" : "STA";
     netDoc["ssid"] = WiFi.SSID();
     netDoc["nmea_port"] = 10110;
@@ -358,6 +364,10 @@ void MqttPublisher::taskLoop() {
             if (now - mLastHealthPublish > 60000) {
                 publishSystemHealth();
                 mLastHealthPublish = now;
+            }
+            // SLAAC assigns the global address after the connect
+            if (WiFi.globalIPv6() != mPublishedIpv6) {
+                publishNetworkInfo();
             }
         }
 
