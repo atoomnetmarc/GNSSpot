@@ -1,4 +1,5 @@
 .pio
 .vscode/
 compile_commands.json
-lib/WebServer/src/WebContent.h
+# Generated from webui/ by the DevicePortal generate_webui_header.py
+include/WebContent.h

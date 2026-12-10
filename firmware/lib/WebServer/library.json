@@ -1,8 +1,0 @@
-{
-    "name": "WebServer",
-    "version": "1.0.0",
-    "description": "Configuration Web UI + REST API + Firmware Update",
-    "dependencies": [
-        { "name": "ESPAsyncWebServer" }
-    ]
-}

@@ -10,8 +10,9 @@ GNSSpot is an ESP32-based firmware that transforms a GNSS module into a fully ne
 - Raw NMEA-0183 TCP server on port 10110 with mDNS discovery (`_nmea-0183._tcp`)
 - TFT status display showing GPS fix, WiFi, NMEA clients, and MQTT state
 - Web-based configuration UI with over-the-air firmware updates
+- Serial command line for status and diagnostics (type `help`)
 - PPS-disciplined RTC for ~10ms time synchronization
-- WiFi AP+STA dual-mode with automatic failover
+- Up to 10 WiFi networks, with a config access point as automatic fallback
 
 # Requirements
 

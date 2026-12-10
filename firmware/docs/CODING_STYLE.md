@@ -201,7 +201,7 @@ All project logging uses `ESP_LOGx`. Arduino-ESP32 3.x normally redefines those 
 
 ## Web UI Content
 
-The WebServer serves static gzipped HTML/CSS/JS from PROGMEM via a pre-build [`tools/generate_webui_header.py`](tools/generate_webui_header.py) script. No runtime template processing is used — all web content is pre-compressed and embedded as `WEBUI_*` byte arrays in `WebContent.h`.
+DevicePortal serves static gzipped HTML/CSS/JS from PROGMEM. Its pre-build `generate_webui_header.py` script gzips the project `webui/` files (`app-extra.js`, `app-extra.css`) into `WEBUI_*` byte arrays in `include/WebContent.h`. No runtime template processing is used.
 
 ## Error Handling
 

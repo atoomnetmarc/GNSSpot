@@ -7,11 +7,12 @@
 │  setup() — Dependency Injection Wiring                           │
 │  [src/main.cpp]                                                  │
 ├──────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐                       │
-│  │AppConfig │  │WiFiManager│  │WebServer │  Config Stack          │
-│  │(NVS cfg) │  │(WiFi/AP) │  │(REST+FW) │                       │
-│  └──────────┘  └──────────┘  └──────────┘                       │
+│  Config Stack                                                    │
+│  ┌───────────┐ ┌────────────┐ ┌──────────────┐ ┌──────────┐      │
+│  │ AppConfig │ │WiFiManager │ │ DevicePortal │ │SerialCli │      │
+│  │ (Config-  │ │(STA + AP   │ │+PortalRoutes │ │ (serial  │      │
+│  │  Store)   │ │ fallback)  │ │(UI, REST, AP)│ │ commands)│      │
+│  └───────────┘ └────────────┘ └──────────────┘ └──────────┘      │
 │                                                                  │
 │  ┌───────────────────────────────────────────────────┐           │
 │  │                GPS Pipeline                        │           │
@@ -59,9 +60,9 @@
 
 | Library | Purpose |
 |---------|---------|
-| `AppConfig` | NVS-backed persistent configuration |
-| `WiFiManager` | WiFi AP+STA dual-mode, poll-based state machine + callback observer |
-| `WebServer` | REST API + firmware OTA upload |
+| `AppConfig` | ConfigStore wrapper — core keys (hostname, WiFi networks, time, portal password) plus the GNSSpot extension (MQTT, NMEA, AP password) |
+| `WiFiManager` | Poll-based STA state machine over the stored networks + callback observer, AP fallback trigger |
+| `PortalRoutes` | GNSSpot routes and status fields for DevicePortal — settings, screenshot, dox-free and AP screen toggles, BIOS boot, reboot, factory reset |
 | `GpsParser` | Serial2 NMEA reading, TinyGPS++ parsing, PPS clock sync |
 | `GpsDataAssembler` | Pure function — extracts `GPSData` from `TinyGPSPlus` (host-testable) |
 | `GpsDataHub` | Thread-safe GPSData pub/sub with FreeRTOS task notification |
@@ -77,6 +78,18 @@
 | `BiosBoot` | Retro BIOS POST animation — runs during startup, non-blocking FreeRTOS task |
 | `TftDisplay` | Low-level ILI9341 adapter via TFT_eSPI |
 | `TftStatus` | CP437 layout renderer — consumes `StatusData`, renders to `TftDisplay` |
+
+### External Libraries
+
+| Library | Purpose |
+|---------|---------|
+| `ConfigStore` | Typed NVS-backed store with an extension hook for app keys |
+| `DevicePortal` | Async web server, UI shell (Device, Settings, WiFi, Time, Firmware tabs), session login, SSE state stream, OTA upload, config AP with captive DNS |
+| `SerialCLI` | Command line on the USB serial port |
+
+The web UI is the DevicePortal shell. [`webui/app-extra.js`](../webui/app-extra.js) adds the GNSS tab (MQTT, NMEA, AP password, reboot, factory reset) and the Display tab (TFT screenshot, dox-free and AP screen toggles, BIOS boot). The DevicePortal generator gzips `webui/` into `include/WebContent.h` at build time. Write routes require an unlocked session unless no portal password is set or the config AP is active.
+
+The serial CLI registers the ConfigStore commands (`hostname`, `time`) plus `status`, `wifi`, `portal`, `mqtt`, `display`, `info`, `heap`, `tasks`, `reboot` and `factoryreset` in [`src/SerialCliCommands.cpp`](../src/SerialCliCommands.cpp).
 
 ## FreeRTOS Tasks
 
@@ -119,20 +132,29 @@ Valid GPSData (fix != NONE)
 
 ### WiFi State Machine
 ```
-WiFiManager
+WiFiManager (tries the stored networks in order)
   → onConnected callback:
+    → SNTP sync request
     → NmeaDispatcher.start()
     → NmeaServer.start() + mDNS
     → MQTT broker connect + NmeaMqttBridge.setEnabled()
   → onDisconnected callback:
     → NmeaServer.stop()
     → NmeaDispatcher.stop()
+  → onAPFallback callback (after 2 failed cycles):
+    → DevicePortal.startConfigAp() (WPA2, AppConfig AP password)
+  → onStopAP callback (station connects while a fallback AP runs):
+    → DevicePortal.stopConfigAp()
+DevicePortal
+  → ApStateCallback → WiFiManager.setAPActive()
+  → CredentialsChangedCallback → loop() → WiFiManager.reconnect()
 ```
 
 ## Key Design Decisions
 
 - **No dynamic allocation during operation**: All module instances are static globals
-- **Poll-based WiFi state machine**: WiFiManager polls `WiFi.status()` in `update()` with connection timeout (15s), explicit `WiFi.disconnect()` before retry, exponential backoff (5s→60s), and delayed AP fallback after 2 failed cycles. No dependency on Arduino WiFi events.
+- **Poll-based WiFi state machine**: WiFiManager polls `WiFi.status()` in `update()` with connection timeout (15s) per network, explicit `WiFi.disconnect()` before retry, exponential backoff (5s→60s), and delayed AP fallback after 2 failed cycles. No dependency on Arduino WiFi events.
+- **DevicePortal owns the config AP**: WiFiManager only triggers it. The station keeps retrying while the AP runs. A fallback AP, or an AP during a WiFi credentials change, stops once the station connects. An AP started at boot without networks, or with `portal on`, stays up until a network is saved or `portal off`.
 - **Callback-based WiFi integration**: WiFiManager fires `std::function` callbacks on state changes (preserved from poll-based engine)
 - **Pub/sub for GPS data**: GPSDataHub decouples GPS parser from consumers via FreeRTOS task notification
 - **Ringbuffer for NMEA**: Lock-free IPC between GPS task and NMEA dispatcher, encapsulated in `NmeaRingBuffer`

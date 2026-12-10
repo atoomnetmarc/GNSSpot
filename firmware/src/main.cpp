@@ -2,7 +2,7 @@
  * @file main.cpp
  * @brief Application entry point — DI-wiring for all modules
  *
- * Initializes the custom config stack (AppConfig, WiFiManager, WebServer),
+ * Initializes the config stack (AppConfig, WiFiManager, DevicePortal, SerialCli),
  * GPS subsystem, and connects all modules via dependency injection.
  *
  * @copyright 2026 Marc Ketel
@@ -15,12 +15,19 @@
 #include <esp_sntp.h>
 #include <time.h>
 
-#include "Version.h"
+#include <atomic>
+#include <cstring>
 
-// Custom Config Stack
+#include "Version.h"
+#include "WebContent.h"
+
+// Config Stack
 #include "AppConfig.h"
-#include "WebServer.h"
+#include "PortalRoutes.h"
+#include "SerialCliCommands.h"
 #include "WiFiManager.h"
+#include <DevicePortal.h>
+#include <SerialCli.h>
 
 // Eigen modules
 #include "BiosBoot.h"
@@ -71,10 +78,33 @@ static void syncNtpIfNeeded() {
     }
 }
 
-// --- Custom Config Stack ---
+// --- Config Stack ---
+static constexpr const char *AP_PREFIX = "gnsspot-";
 static AppConfig appConfig;
 static WiFiManager wifiManager;
-static WebServer webServer;
+
+static portal::PortalConfig portalConfig() {
+    portal::PortalConfig cfg;
+    cfg.cookieName = "gnsspot_session";
+    cfg.apPrefix = AP_PREFIX;
+    // Points into AppConfig; a changed AP password applies to the next AP start
+    cfg.apPassword = appConfig.getApPassword();
+    cfg.appCss = WEBUI_APP_CSS;
+    cfg.appCssLen = WEBUI_APP_CSS_LEN;
+    cfg.appJs = WEBUI_APP_JS;
+    cfg.appJsLen = WEBUI_APP_JS_LEN;
+    return cfg;
+}
+
+static portal::DevicePortal devicePortal(appConfig.store(), portalConfig());
+static PortalRoutes portalRoutes;
+static cli::SerialCli serialCli([](const char *data, size_t len) {
+    Serial.write(reinterpret_cast<const uint8_t *>(data), len);
+},
+                                Version::Name);
+
+// Set in the async TCP task by DevicePortal; loop() restarts the WiFi connect cycle
+static std::atomic<bool> wifiCredentialsChanged{false};
 
 // --- GPS ---
 static GPSDataHub gpsHub;
@@ -102,6 +132,20 @@ static StatusCollector statusCollector(gpsHub, wifiManager, nmeaServer, mqttPub)
 // --- TftStatus (M2 — live data, owns FreeRTOS refresh task) ---
 static TftStatus statusScreen(display, statusCollector);
 
+// Connect to the configured MQTT broker; MqttPublisher stores credentials for auto-reconnect
+static void connectMqtt() {
+    const String broker = appConfig.getMqttBroker();
+    if (broker.isEmpty()) {
+        return;
+    }
+    if (mqttPub.connect(broker, appConfig.getMqttPort(), appConfig.getMqttUser(), appConfig.getMqttPassword())) {
+        nmeaMqttBridge.setEnabled(appConfig.getNmeaMqttEnabled());
+    }
+}
+
+static const CliContext cliContext{appConfig, wifiManager, devicePortal, gpsHub, mqttPub, nmeaServer,
+                                   statusCollector, biosBoot, display, connectMqtt};
+
 // --- Setup ---
 void setup() {
     Serial.begin(115200);
@@ -127,16 +171,25 @@ void setup() {
         statusScreen.renderLayout();
     });
 
-    // 3. WiFi — begin() initialiseert poll-based state machine
-    wifiManager.begin(appConfig, Version::Name);
+    // 3. WiFi — begin() initialiseert poll-based state machine; DevicePortal owns the config AP
+    wifiManager.begin(appConfig, AP_PREFIX);
+    wifiManager.onAPFallback([]() { devicePortal.startConfigAp(); });
+    wifiManager.onStopAP([]() { devicePortal.stopConfigAp(); });
+    devicePortal.setApStateCallback([](bool active) { wifiManager.setAPActive(active); });
+    devicePortal.setCredentialsChangedCallback([]() { wifiCredentialsChanged = true; });
+    devicePortal.setPasswordVerifier([](const char *password, const char *hash) {
+        return std::strcmp(password, hash) == 0;
+    });
+    devicePortal.setPasswordWriter([](const char *password) {
+        return appConfig.store().setPasswordHash(password);
+    });
 
-    // Start WiFi — connect of AP
-    const String ssid = appConfig.getWiFiSsid();
-    if (!ssid.isEmpty()) {
-        wifiManager.connect(ssid, appConfig.getWiFiPassword());
+    // Start WiFi — connect or config AP
+    if (appConfig.store().wifiNetworkCount() > 0) {
+        wifiManager.reconnect();
     } else {
-        ESP_LOGI(TAG, "No stored SSID — starting AP mode");
-        wifiManager.startAP();
+        ESP_LOGI(TAG, "No stored networks — starting config AP");
+        devicePortal.startConfigAp();
     }
 
     // 4. GPS
@@ -162,7 +215,7 @@ void setup() {
     });
 
     // 6. NmeaServer — initializes mutex + unique mDNS hostname (needed for MQTT DeviceInfo)
-    nmeaServer.begin(Version::Name);
+    nmeaServer.begin(appConfig.store().hostname());
 
     // 7. MqttPublisher — begin() creeert FreeRTOS task + GPSDataHub subscription
     {
@@ -180,9 +233,9 @@ void setup() {
 
     // 8. WiFi callbacks — start/stop NMEA dispatcher + server, MQTT connect
     wifiManager.onConnected([&]() {
-        // Start NTP sync for the system clock
-        configTzTime("UTC", "pool.ntp.org", "time.nist.gov");
-        ESP_LOGI(TAG, "NTP sync started");
+        // Request an NTP sync; DevicePortal configures timezone and servers from ConfigStore
+        sntp_restart();
+        ESP_LOGI(TAG, "NTP sync requested");
 
         // NMEA TCP server + mDNS
         nmeaServer.setTcpEnabled(appConfig.getNmeaTcpEnabled());
@@ -190,14 +243,7 @@ void setup() {
         nmeaDispatcher.start();
         nmeaServer.start();
 
-        // MQTT broker connect — MqttPublisher stores credentials for auto-reconnect
-        const String broker = appConfig.getMqttBroker();
-        if (!broker.isEmpty()) {
-            if (mqttPub.connect(broker, appConfig.getMqttPort(),
-                                appConfig.getMqttUser(), appConfig.getMqttPassword())) {
-                nmeaMqttBridge.setEnabled(appConfig.getNmeaMqttEnabled());
-            }
-        }
+        connectMqtt();
     });
     wifiManager.onDisconnected([&]() {
         nmeaServer.stop();
@@ -205,8 +251,10 @@ void setup() {
         // MQTT: MqttPublisher taskLoop() handles auto-reconnect when WiFi returns
     });
 
-    // 8. WebServer + OTA + TFT screenshot + dox-free toggle (async, fire-and-forget)
-    webServer.begin(appConfig, wifiManager, &mqttPub, &display, &statusCollector, &biosBoot);
+    // 8. DevicePortal (UI, WiFi/time/hostname, OTA) + GNSSpot routes + serial CLI
+    portalRoutes.begin(devicePortal, appConfig, display, statusCollector, biosBoot);
+    devicePortal.begin();
+    registerSerialCliCommands(serialCli, cliContext);
 
     // 9. TftStatus (M2) deferred — starts after BIOS boot animation finishes
     //    See loop() for deferred begin()
@@ -214,7 +262,14 @@ void setup() {
 }
 
 void loop() {
+    while (Serial.available()) {
+        serialCli.feed(static_cast<char>(Serial.read()));
+    }
+    if (wifiCredentialsChanged.exchange(false)) {
+        wifiManager.reconnect();
+    }
     wifiManager.update(); // WiFi state machine + callbacks
+    devicePortal.loop();  // OTA reboot, captive DNS, state stream
     syncNtpIfNeeded();
     statusCollector.setNtpSynced(ntpEverSynced);
 

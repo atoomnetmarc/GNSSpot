@@ -1,0 +1,6 @@
+{
+  "name": "PortalRoutes",
+  "version": "1.0.0",
+  "description": "GNSSpot routes and status fields for DevicePortal — MQTT/NMEA settings, TFT screenshot, dox-free and AP screen toggles, BIOS boot, reboot and factory reset",
+  "dependencies": []
+}

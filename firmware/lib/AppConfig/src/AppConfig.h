@@ -3,7 +3,9 @@
  * @brief ConfigStore-backed application configuration
  *
  * Every setXxx() writes immediately to ConfigStore. loadAll() applies defaults
- * for keys that are not persisted and migrates legacy NVS keys once.
+ * for keys that are not persisted and migrates legacy NVS keys once. The
+ * ConfigStore core holds hostname, WiFi networks, time settings and the portal
+ * password; the extension holds the GNSSpot keys.
  *
  * @copyright 2026 Marc Ketel
  * SPDX-License-Identifier: Apache-2.0
@@ -27,11 +29,8 @@ public:
     void loadAll();
     void resetAll();
 
-    // --- WiFi ---
-    String getWiFiSsid() const;
-    void setWiFiSsid(const String &ssid);
-    String getWiFiPassword() const;
-    void setWiFiPassword(const String &password);
+    // --- ConfigStore core: hostname, WiFi networks, time, portal password ---
+    config::ConfigStore &store();
 
     // --- MQTT ---
     String getMqttBroker() const;
@@ -54,12 +53,8 @@ public:
     void setNmeaMqttEnabled(bool enabled);
 
     // --- System / AP ---
-    String getApPassword() const;
+    const char *getApPassword() const;
     void setApPassword(const String &password);
-
-    // --- JSON export voor WebUI ---
-    String toJson() const;
-    bool fromJson(const String &json);
 
     // --- Password generation ---
     bool isFirstBoot() const;
@@ -109,4 +104,6 @@ private:
     // --- Defaults ---
     static constexpr const char *DEFAULT_MQTT_TOPIC_BASE = "gnsspot";
     static constexpr int DEFAULT_MQTT_PORT = 1883;
+    static constexpr const char *DEFAULT_TIMEZONE = "UTC0";
+    static constexpr const char *DEFAULT_NTP_SERVERS[] = {"pool.ntp.org", "time.nist.gov"};
 };

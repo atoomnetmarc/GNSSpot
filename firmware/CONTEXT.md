@@ -5,10 +5,11 @@ discussions, ADRs, and code reviews use these terms consistently.
 
 ## System Concepts
 
-- **Config Stack** — the three modules responsible for device configuration and
-  connectivity: AppConfig (persistent settings), WiFiManager (dual-mode
-  AP+STA), WebServer (REST API + firmware OTA). These form the non-GPS
-  operational backbone.
+- **Config Stack** — the modules responsible for device configuration and
+  connectivity: AppConfig (ConfigStore-backed settings), WiFiManager (STA
+  state machine with AP fallback trigger), DevicePortal with PortalRoutes
+  (web UI, REST API, config AP, firmware OTA) and SerialCli (serial
+  commands). These form the non-GPS operational backbone.
 
 - **GPS Pipeline** — the end-to-end flow from GNSS hardware to parsed data
   consumers: Serial UART → NMEA sentence buffering → TinyGPS++ parsing →

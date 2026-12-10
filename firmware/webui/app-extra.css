@@ -1,0 +1,13 @@
+/* GNSSpot - GNSS and Display tab styles. */
+.screenshot-preview {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  image-rendering: pixelated;
+}
+
+[hidden] {
+  display: none !important;
+}

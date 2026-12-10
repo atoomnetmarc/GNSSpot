@@ -18,7 +18,6 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <esp_log.h>
-#include <esp_mac.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -54,9 +53,8 @@ NmeaServer::~NmeaServer() {
     }
 }
 
-void NmeaServer::begin(const String &appName) {
-    mAppName = appName;
-    buildHostname();
+void NmeaServer::begin(const String &hostname) {
+    mHostname = hostname;
 
     if (!mClientMutex) {
         mClientMutex = xSemaphoreCreateMutex();
@@ -521,17 +519,6 @@ void NmeaServer::serverLoop() {
 // ---------------------------------------------------------------------------
 // mDNS
 // ---------------------------------------------------------------------------
-
-void NmeaServer::buildHostname() {
-    uint8_t mac[6];
-    esp_read_mac(mac, ESP_MAC_WIFI_STA);
-    char suffix[7];
-    snprintf(suffix, sizeof(suffix), "%02X%02X%02X", mac[3], mac[4], mac[5]);
-    // mDNS hostnames are conventionally lowercase
-    String lower = mAppName;
-    lower.toLowerCase();
-    mHostname = lower + "-" + String(suffix);
-}
 
 const String &NmeaServer::getHostname() const {
     return mHostname;

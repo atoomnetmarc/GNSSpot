@@ -8,12 +8,15 @@
 
 #include "AppConfig.h"
 
-#include <ArduinoJson.h>
+#include "Version.h"
+
 #include <Preferences.h>
 #include <esp_log.h>
+#include <esp_mac.h>
 #include <esp_random.h>
 
 #include <cstring>
+#include <iterator>
 
 static const char *TAG = "AppConfig";
 
@@ -101,6 +104,24 @@ void AppConfig::migrateLegacy() {
 }
 
 void AppConfig::applyDefaults() {
+    uint8_t mac[6] = {};
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    String hostname = Version::Name;
+    hostname.toLowerCase();
+    char suffix[8];
+    snprintf(suffix, sizeof(suffix), "-%02X%02X%02X", mac[3], mac[4], mac[5]);
+    mStore.setDefaultHostname((hostname + suffix).c_str());
+
+    const config::TimeConfig &time = mStore.timeConfig();
+    if (time.timezone[0] == '\0' && time.ntpServer[0][0] == '\0') {
+        config::TimeConfig defaults = {};
+        std::strncpy(defaults.timezone, DEFAULT_TIMEZONE, sizeof(defaults.timezone) - 1);
+        for (size_t i = 0; i < std::size(DEFAULT_NTP_SERVERS); i++) {
+            std::strncpy(defaults.ntpServer[i], DEFAULT_NTP_SERVERS[i], sizeof(defaults.ntpServer[i]) - 1);
+        }
+        mStore.setTimeConfig(defaults);
+    }
+
     if (mExtension.mqttBase[0] == '\0') {
         std::strncpy(mExtension.mqttBase, DEFAULT_MQTT_TOPIC_BASE, sizeof(mExtension.mqttBase) - 1);
     }
@@ -126,38 +147,8 @@ void AppConfig::resetAll() {
     loadAll();
 }
 
-// --- WiFi ---
-
-String AppConfig::getWiFiSsid() const {
-    if (mStore.wifiNetworkCount() == 0) {
-        return String("");
-    }
-    return String(mStore.wifiNetwork(0).ssid);
-}
-
-void AppConfig::setWiFiSsid(const String &ssid) {
-    config::WifiNetwork network = {};
-    if (mStore.wifiNetworkCount() > 0) {
-        std::strncpy(network.pass, mStore.wifiNetwork(0).pass, sizeof(network.pass) - 1);
-    }
-    std::strncpy(network.ssid, ssid.c_str(), sizeof(network.ssid) - 1);
-    mStore.setWifiNetworks(&network, ssid.length() > 0 ? 1 : 0);
-}
-
-String AppConfig::getWiFiPassword() const {
-    if (mStore.wifiNetworkCount() == 0) {
-        return String("");
-    }
-    return String(mStore.wifiNetwork(0).pass);
-}
-
-void AppConfig::setWiFiPassword(const String &password) {
-    config::WifiNetwork network = {};
-    if (mStore.wifiNetworkCount() > 0) {
-        std::strncpy(network.ssid, mStore.wifiNetwork(0).ssid, sizeof(network.ssid) - 1);
-    }
-    std::strncpy(network.pass, password.c_str(), sizeof(network.pass) - 1);
-    mStore.setWifiNetworks(&network, 1);
+config::ConfigStore &AppConfig::store() {
+    return mStore;
 }
 
 // --- MQTT ---
@@ -238,8 +229,8 @@ void AppConfig::setNmeaMqttEnabled(bool enabled) {
 
 // --- System / AP ---
 
-String AppConfig::getApPassword() const {
-    return String(mExtension.apPass);
+const char *AppConfig::getApPassword() const {
+    return mExtension.apPass;
 }
 
 void AppConfig::setApPassword(const String &password) {
@@ -273,74 +264,6 @@ void AppConfig::generatePassword() {
     mExtension.firstBoot = true;
     mExtension.save(mStorage);
     ESP_LOGI(TAG, "Generated new AP password");
-}
-
-// --- JSON export/import ---
-
-String AppConfig::toJson() const {
-    JsonDocument doc;
-
-    doc["wifi_ssid"] = getWiFiSsid();
-    doc["wifi_password"] = "";
-    doc["mqtt_host"] = getMqttBroker();
-    doc["mqtt_port"] = getMqttPort();
-    doc["mqtt_user"] = getMqttUser();
-    doc["mqtt_password"] = "";
-    doc["mqtt_base"] = getMqttTopicBase();
-    doc["nmea_tcp"] = getNmeaTcpEnabled();
-    doc["nmea_mdns"] = getNmeaMdnsEnabled();
-    doc["nmea_mqtt"] = getNmeaMqttEnabled();
-    doc["ap_password"] = "";
-
-    String result;
-    serializeJson(doc, result);
-    return result;
-}
-
-bool AppConfig::fromJson(const String &json) {
-    JsonDocument doc;
-    const DeserializationError err = deserializeJson(doc, json);
-    if (err) {
-        ESP_LOGE(TAG, "JSON parse error: %s", err.c_str());
-        return false;
-    }
-
-    if (doc["wifi_ssid"].is<const char *>()) {
-        setWiFiSsid(doc["wifi_ssid"].as<String>());
-    }
-    if (doc["wifi_password"].is<const char *>() && doc["wifi_password"].as<String>().length() > 0) {
-        setWiFiPassword(doc["wifi_password"].as<String>());
-    }
-    if (doc["mqtt_host"].is<const char *>()) {
-        setMqttBroker(doc["mqtt_host"].as<String>());
-    }
-    if (!doc["mqtt_port"].isNull()) {
-        setMqttPort(doc["mqtt_port"].as<int>());
-    }
-    if (doc["mqtt_user"].is<const char *>()) {
-        setMqttUser(doc["mqtt_user"].as<String>());
-    }
-    if (doc["mqtt_password"].is<const char *>() && doc["mqtt_password"].as<String>().length() > 0) {
-        setMqttPassword(doc["mqtt_password"].as<String>());
-    }
-    if (doc["mqtt_base"].is<const char *>()) {
-        setMqttTopicBase(doc["mqtt_base"].as<String>());
-    }
-    if (doc["nmea_tcp"].is<bool>()) {
-        setNmeaTcpEnabled(doc["nmea_tcp"].as<bool>());
-    }
-    if (doc["nmea_mdns"].is<bool>()) {
-        setNmeaMdnsEnabled(doc["nmea_mdns"].as<bool>());
-    }
-    if (doc["nmea_mqtt"].is<bool>()) {
-        setNmeaMqttEnabled(doc["nmea_mqtt"].as<bool>());
-    }
-    if (doc["ap_password"].is<const char *>() && doc["ap_password"].as<String>().length() > 0) {
-        setApPassword(doc["ap_password"].as<String>());
-    }
-
-    ESP_LOGI(TAG, "Config updated from JSON");
-    return true;
 }
 
 // --- Extension ---

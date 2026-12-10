@@ -54,9 +54,9 @@ public:
     NmeaServer(NmeaServer &&) = delete;
     NmeaServer &operator=(NmeaServer &&) = delete;
 
-    /// Initialize internal state (mutex, client array) and build unique mDNS hostname
-    /// @param appName Base name for mDNS hostname (e.g., "GNSSpot" → "gnsspot-A1B2C3")
-    void begin(const String &appName);
+    /// Initialize internal state (mutex, client array) and set the mDNS hostname
+    /// @param hostname mDNS hostname without ".local" (e.g. "gnsspot-A1B2C3")
+    void begin(const String &hostname);
 
     /// Start TCP listener + mDNS advertisement
     void start();
@@ -105,11 +105,9 @@ private:
     bool mMdnsEnabled = true;
     unsigned long mDropCount = 0;
 
-    String mAppName;
     String mHostname;
 
     // --- Internal helpers ---
-    void buildHostname();
     void createSocket();
     void closeAllClients();
     void acceptClient();

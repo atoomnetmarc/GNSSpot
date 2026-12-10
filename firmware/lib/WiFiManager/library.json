@@ -1,6 +1,6 @@
 {
     "name": "WiFiManager",
     "version": "1.0.0",
-    "description": "WiFi connection manager — AP+STA dual-mode with multi-callback observer",
+    "description": "WiFi station manager — multi-network state machine with AP fallback trigger",
     "dependencies": []
 }
