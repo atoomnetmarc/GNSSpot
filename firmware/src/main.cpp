@@ -281,4 +281,5 @@ void loop() {
     }
 
     // PubSubClient::loop() is now handled by MqttPublisher task (thread-safe)
+    delay(1); // yield so IDLE1 runs and the task watchdog stays fed
 }
