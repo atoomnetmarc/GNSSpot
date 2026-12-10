@@ -33,6 +33,18 @@ struct GPSData {
     float CourseDeg = 0.0F;      // Course in degrees
     char CourseCardinal[8] = ""; // Cardinal direction (SSE, NNW, etc.)
 
+    // Fix type name: "3D", "2D" or "NoFix"
+    static const char *getFixTypeName(GpsFixType fixType) {
+        switch (fixType) {
+            case GpsFixType::D3:
+                return "3D";
+            case GpsFixType::D2:
+                return "2D";
+            default:
+                return "NoFix";
+        }
+    }
+
     // DOP Rating helper (unitless values)
     static const char *getDopRating(float dop) {
         if (dop < 0.0F) {

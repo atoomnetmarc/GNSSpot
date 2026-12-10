@@ -190,20 +190,7 @@ void TftStatus::renderData(const StatusData &data) {
 
         // Right: label
         putStringSprite(spr, COL_SPLIT + 2, "Fix :", C_LABEL);
-        const char *fixStr = "---";
-        if (data.gpsValid) {
-            switch (data.fixType) {
-                case GPSData::GpsFixType::D3:
-                    fixStr = "3D";
-                    break;
-                case GPSData::GpsFixType::D2:
-                    fixStr = "2D";
-                    break;
-                default:
-                    fixStr = "NoFix";
-                    break;
-            }
-        }
+        const char *fixStr = data.gpsValid ? GPSData::getFixTypeName(data.fixType) : "---";
         putStringSprite(spr, COL_SPLIT + 8, fixStr, C_VALUE);
 
         putCharSprite(spr, COLS - 1, DL_VERT);

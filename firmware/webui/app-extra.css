@@ -1,4 +1,22 @@
-/* GNSSpot - GNSS and Display tab styles. */
+/* GNSSpot - position map hero, GNSS and Display tab styles. */
+.hero-map {
+  height: 300px;
+  border-radius: 6px;
+}
+
+.hero-dot {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #2b8cff;
+  box-shadow: 0 0 0 6px rgba(43, 140, 255, 0.3);
+}
+
+.hero-dot.remembered {
+  background: #888;
+  box-shadow: 0 0 0 6px rgba(136, 136, 136, 0.3);
+}
 .screenshot-preview {
   display: block;
   width: 100%;

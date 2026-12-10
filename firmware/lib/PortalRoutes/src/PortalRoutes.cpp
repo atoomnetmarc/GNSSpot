@@ -10,6 +10,9 @@
 
 #include "AppConfig.h"
 #include "BiosBoot.h"
+#include "GpsDataHub.h"
+#include "ILastFixStore.h"
+#include "LastFixPolicy.h"
 #include "StatusCollector.h"
 #include "TftDisplay.h"
 
@@ -17,6 +20,7 @@
 #include <esp_log.h>
 
 #include <cstdio>
+#include <ctime>
 #include <memory>
 #include <vector>
 
@@ -41,21 +45,65 @@ static bool paramTrue(AsyncWebServerRequest *request, const char *name) {
 }
 
 void PortalRoutes::begin(portal::DevicePortal &portal, AppConfig &config, TftDisplay &display,
-                         StatusCollector &statusCollector, BiosBoot &biosBoot) {
+                         StatusCollector &statusCollector, BiosBoot &biosBoot, GPSDataHub &gps,
+                         ILastFixStore &lastFix) {
     mPortal = &portal;
     mConfig = &config;
     mDisplay = &display;
     mStatusCollector = &statusCollector;
     mBiosBoot = &biosBoot;
+    mGps = &gps;
+    mLastFix = &lastFix;
 
     portal.setStatusProvider([this](char *out, size_t outSize) { buildStatus(out, outSize); });
     portal.setExtraRouteRegistrar([this](AsyncWebServer &server) { registerRoutes(server); });
 }
 
+/// Write value as a JSON number, or null when it is not valid
+static const char *jsonNumber(char *buf, size_t size, bool valid, double value, int decimals) {
+    if (!valid) {
+        return "null";
+    }
+    snprintf(buf, size, "%.*f", decimals, value);
+    return buf;
+}
+
 void PortalRoutes::buildStatus(char *out, size_t outSize) const {
-    snprintf(out, outSize, "\"doxFree\":%s,\"apScreen\":%s",
+    const GPSData gps = mGps->getLatestData();
+    const LastFix stored = mLastFix->get();
+    const bool fix = gps.Valid && gps.FixType != GPSData::GpsFixType::NONE;
+    const bool position = fix || stored.valid;
+    const double alt = fix ? gps.Altitude : stored.altitude;
+
+    char time[24] = "";
+    if (gps.Valid && gps.Year > 0) {
+        snprintf(time, sizeof(time), "%04u-%02u-%02u %02u:%02u:%02u", gps.Year, gps.Month, gps.Day,
+                 gps.Hour, gps.Minute, gps.Second);
+    }
+    char age[12] = "";
+    if (stored.valid) {
+        LastFixPolicy::formatAge(LastFixPolicy::ageSeconds(stored, ::time(nullptr)), age, sizeof(age));
+    }
+
+    char altBuf[16], speedBuf[16], courseBuf[16], hdopBuf[16], vdopBuf[16], pdopBuf[16];
+    snprintf(out, outSize,
+             "\"doxFree\":%s,\"apScreen\":%s,\"fix\":%s,\"position\":%s,\"lat\":%.6f,\"lon\":%.6f,"
+             "\"fixType\":\"%s\",\"sats\":%u,\"alt\":%s,\"speed\":%s,\"course\":%s,\"cardinal\":\"%s\","
+             "\"hdop\":%s,\"hdopRating\":\"%s\",\"vdop\":%s,\"vdopRating\":\"%s\",\"pdop\":%s,"
+             "\"pdopRating\":\"%s\",\"gpsTime\":\"%s\",\"fixAge\":\"%s\"",
              mStatusCollector->getDoxFreeEnabled() ? "true" : "false",
-             mStatusCollector->getShowAPScreen() ? "true" : "false");
+             mStatusCollector->getShowAPScreen() ? "true" : "false", fix ? "true" : "false",
+             position ? "true" : "false", fix ? gps.Latitude : stored.latitude,
+             fix ? gps.Longitude : stored.longitude, gps.Valid ? GPSData::getFixTypeName(gps.FixType) : "",
+             gps.Satellites, jsonNumber(altBuf, sizeof(altBuf), position && alt > -999000.0, alt, 1),
+             jsonNumber(speedBuf, sizeof(speedBuf), fix, gps.SpeedKmh, 1),
+             jsonNumber(courseBuf, sizeof(courseBuf), fix, gps.CourseDeg, 1), fix ? gps.CourseCardinal : "",
+             jsonNumber(hdopBuf, sizeof(hdopBuf), fix && gps.Hdop > 0.0F, gps.Hdop, 1),
+             fix ? GPSData::getDopRating(gps.Hdop) : "",
+             jsonNumber(vdopBuf, sizeof(vdopBuf), fix && gps.Vdop > 0.0F, gps.Vdop, 1),
+             fix ? GPSData::getDopRating(gps.Vdop) : "",
+             jsonNumber(pdopBuf, sizeof(pdopBuf), fix && gps.Pdop > 0.0F, gps.Pdop, 1),
+             fix ? GPSData::getDopRating(gps.Pdop) : "", time, age);
 }
 
 bool PortalRoutes::unlocked(AsyncWebServerRequest *request) const {

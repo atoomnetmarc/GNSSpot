@@ -62,7 +62,7 @@
 |---------|---------|
 | `AppConfig` | ConfigStore wrapper — core keys (hostname, WiFi networks, time, portal password) plus the GNSSpot extension (MQTT, NMEA, AP password) |
 | `WiFiManager` | Poll-based STA state machine over the stored networks + callback observer, AP fallback trigger |
-| `PortalRoutes` | GNSSpot routes and status fields for DevicePortal — settings, screenshot, dox-free and AP screen toggles, BIOS boot, reboot, factory reset |
+| `PortalRoutes` | GNSSpot routes and status fields for DevicePortal — GNSS data with live or remembered position, settings, screenshot, dox-free and AP screen toggles, BIOS boot, reboot, factory reset |
 | `GpsParser` | Serial2 NMEA reading, TinyGPS++ parsing, PPS clock sync |
 | `GpsDataAssembler` | Pure function — extracts `GPSData` from `TinyGPSPlus` (host-testable) |
 | `GpsDataHub` | Thread-safe GPSData pub/sub with FreeRTOS task notification |

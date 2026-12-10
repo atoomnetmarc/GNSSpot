@@ -1,8 +1,14 @@
-// GNSSpot - GNSS tab (MQTT, NMEA, AP password, reboot, factory reset) and Display tab (TFT screenshot, toggles, BIOS boot).
+// GNSSpot - live position map hero, GNSS card, GNSS tab (MQTT, NMEA, AP password, reboot, factory reset) and Display tab (TFT screenshot, toggles, BIOS boot).
 (function () {
   "use strict";
 
+  var MAPLIBRE = "https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.";
+  var MAP_STYLE = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
+
   var screenshotUrl = null;
+  var position = null;
+  var fix = false;
+  var marker = null;
 
   function byId(id) {
     return document.getElementById(id);
@@ -122,6 +128,98 @@
     });
   }
 
+  /* Show the hero map with a dot at the live position, grey at the remembered position. */
+  function showMap() {
+    var hero = document.createElement("div");
+    hero.className = "hero-map";
+    DevicePortal.setHero(hero);
+    var map = new maplibregl.Map({ container: hero, style: MAP_STYLE, center: position, zoom: 15 });
+    var dot = document.createElement("div");
+    marker = new maplibregl.Marker({ element: dot }).setLngLat(position).addTo(map);
+    updateDot();
+  }
+
+  function updateDot() {
+    marker.getElement().className = fix ? "hero-dot" : "hero-dot remembered";
+    marker.setLngLat(position);
+  }
+
+  function showPosition(s) {
+    if (!s.position) return;
+    position = [s.lon, s.lat];
+    fix = s.fix;
+    if (marker) updateDot();
+    else if (window.maplibregl) showMap();
+  }
+
+  var GNSS_ROWS = [
+    ["Fix", "gnss-fix"],
+    ["Satellites", "gnss-sats"],
+    ["Latitude", "gnss-lat"],
+    ["Longitude", "gnss-lon"],
+    ["Altitude", "gnss-alt"],
+    ["Speed", "gnss-speed"],
+    ["Course", "gnss-course"],
+    ["HDOP", "gnss-hdop"],
+    ["VDOP", "gnss-vdop"],
+    ["PDOP", "gnss-pdop"],
+    ["GPS time", "gnss-time"],
+    ["Fix age", "gnss-age"],
+  ];
+
+  function withUnit(value, unit) {
+    return value === null ? "" : value + unit;
+  }
+
+  function dop(value, rating) {
+    return value === null ? "" : value + " (" + rating + ")";
+  }
+
+  /* Show the GNSS card values; DevicePortal.setText shows "--" for empty values. */
+  function showGnss(s) {
+    var set = DevicePortal.setText;
+    set("gnss-fix", s.fixType);
+    set("gnss-sats", String(s.sats));
+    set("gnss-lat", s.position ? s.lat.toFixed(6) : "");
+    set("gnss-lon", s.position ? s.lon.toFixed(6) : "");
+    set("gnss-alt", withUnit(s.alt, " m"));
+    set("gnss-speed", withUnit(s.speed, " km/h"));
+    set("gnss-course", s.course === null ? "" : s.course + "\u00b0 " + s.cardinal);
+    set("gnss-hdop", dop(s.hdop, s.hdopRating));
+    set("gnss-vdop", dop(s.vdop, s.vdopRating));
+    set("gnss-pdop", dop(s.pdop, s.pdopRating));
+    set("gnss-time", s.gpsTime && s.gpsTime + " UTC");
+    set("gnss-age", s.fixAge && s.fixAge + (s.fix ? "" : " (cached)"));
+  }
+
+  var card = document.createElement("div");
+  card.innerHTML =
+    '<h2>GNSS</h2><dl class="info-rows">' +
+    GNSS_ROWS.map(function (row) {
+      return "<dt>" + row[0] + '</dt><dd id="' + row[1] + '">--</dd>';
+    }).join("") +
+    "</dl>";
+  DevicePortal.addCard(card);
+
+  function loadFromCdn(tag, attrs) {
+    var el = document.createElement(tag);
+    Object.assign(el, attrs, { crossOrigin: "anonymous" });
+    document.head.appendChild(el);
+    return el;
+  }
+
+  loadFromCdn("link", {
+    rel: "stylesheet",
+    href: MAPLIBRE + "css",
+    integrity: "sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK",
+  });
+  loadFromCdn("script", {
+    src: MAPLIBRE + "js",
+    integrity: "sha384-5+cfbwT0iiub6VsQAdn6yz16nr6sDiQoHx6tm4O8OVYXHYOxcffFmCJBL0dgdvGp",
+  }).onload = function () {
+    if (position) showMap();
+  };
+
   DevicePortal.registerTab({
     id: "gnss",
     label: "GNSS",
@@ -197,6 +295,8 @@
       });
     },
     state: function (s) {
+      showPosition(s);
+      showGnss(s);
       if (typeof s.doxFree === "boolean") byId("doxfree").checked = s.doxFree;
       if (typeof s.apScreen === "boolean") byId("apscreen").checked = s.apScreen;
     },

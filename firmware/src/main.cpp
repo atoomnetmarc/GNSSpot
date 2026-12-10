@@ -252,7 +252,7 @@ void setup() {
     });
 
     // 8. DevicePortal (UI, WiFi/time/hostname, OTA) + GNSSpot routes + serial CLI
-    portalRoutes.begin(devicePortal, appConfig, display, statusCollector, biosBoot);
+    portalRoutes.begin(devicePortal, appConfig, display, statusCollector, biosBoot, gpsHub, lastFixStore);
     devicePortal.begin();
     registerSerialCliCommands(serialCli, cliContext);
 
