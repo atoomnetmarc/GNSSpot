@@ -197,7 +197,7 @@ ESP_LOGI(TAG, "Config loaded — SSID: %s, MQTT broker: %s", ssid.c_str(), broke
 
 ### Log verbosity
 
-All project logging uses `ESP_LOGx`. Arduino-ESP32 3.x normally redefines those macros to Arduino `log_x()` calls, which are gated by `CORE_DEBUG_LEVEL`. To keep the native ESP-IDF logger, `-DUSE_ESP_IDF_LOG` is set in [`../platformio.ini`](../platformio.ini). Verbosity is then set in two places: `-DLOG_LOCAL_LEVEL=5` compiles the messages into the binary, and `esp_log_level_set("*", ESP_LOG_VERBOSE)` in [`../src/main.cpp`](../src/main.cpp) enables them at runtime. `sdkconfig.defaults` is not applied to Arduino builds because the framework ships precompiled SDK config headers. Arduino/library `log_x()` output stays at the framework default.
+All project logging uses `ESP_LOGx`. Arduino-ESP32 3.x normally redefines those macros to Arduino `log_x()` calls, which are gated by `CORE_DEBUG_LEVEL`. To keep the native ESP-IDF logger, `-DUSE_ESP_IDF_LOG` is set in [`../platformio.ini`](../platformio.ini). Verbosity is then set in two places: `-DLOG_LOCAL_LEVEL=5` compiles the messages into the binary, and `esp_log_level_set("*", ESP_LOG_VERBOSE)` in [`../src/main.cpp`](../src/main.cpp) enables them at runtime. Arduino/library `log_x()` output stays at the framework default.
 
 ## Web UI Content
 
