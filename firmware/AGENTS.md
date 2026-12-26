@@ -8,7 +8,6 @@
 - **Language**: Everything in English; reply in the user's language
 - **No doxing**: Never document absolute paths, real SSIDs, or GPS coordinates
 - **Prove calculations**: Use Python to validate; do not reason manually
-- **Ask questions**: When ambiguous, ask the user with simple, elegant suggestions
 
 ## Quick Reference
 
