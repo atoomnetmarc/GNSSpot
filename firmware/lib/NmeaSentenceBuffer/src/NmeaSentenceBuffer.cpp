@@ -19,7 +19,6 @@ const char *NmeaSentenceBuffer::feed(char c) {
         mBuffer[mBufferIndex++] = c;
 
         // Sentence detection: \n always, \r only if not preceded by \n
-        // (reproduces GpsParser.cpp:103 exactly)
         if (c == '\n' || (c == '\r' && mBufferIndex > 1 && mBuffer[mBufferIndex - 2] != '\n')) {
             // Null-terminate the sentence
             mBuffer[mBufferIndex] = '\0';

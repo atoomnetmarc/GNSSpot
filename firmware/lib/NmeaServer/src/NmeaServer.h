@@ -36,7 +36,7 @@ static constexpr const char *NMEA_MDNS_PROTO = "_tcp";
  * Clients are disconnected only on write errors (ECONNRESET/EPIPE/ENOTCONN).
  *
  * Lifecycle:
- *   begin()  — initialize mutex (no-op for now)
+ *   begin()  — initialize mutex
  *   start()  — create socket, start server task, register mDNS
  *   stop()   — stop task, close sockets, unregister mDNS
  *
@@ -73,7 +73,7 @@ public:
     // --- NmeaDispatcher callback (runs in dispatcher task context) ---
     void onNmeaSentence(const char *sentence);
 
-    // --- Query methods (for TftStatus M2 + MqttPublisher stats) ---
+    // --- Query methods (for TftStatus + MqttPublisher stats) ---
     int getClientCount() const;
     int getMaxClients() const;
     bool isRunning() const;

@@ -9,15 +9,13 @@ discussions, ADRs, and code reviews use these terms consistently.
   connectivity: AppConfig (ConfigStore-backed settings), WiFiManager (STA
   state machine with AP fallback trigger), DevicePortal with PortalRoutes
   (web UI, REST API, config AP, firmware OTA) and SerialCli (serial
-  commands). These form the non-GPS operational backbone.
+  commands). Together they do the work that is not about GPS.
 
-- **GPS Pipeline** — the end-to-end flow from GNSS hardware to parsed data
-  consumers: Serial UART → NMEA sentence buffering → TinyGPS++ parsing →
+- **GPS Pipeline** — the path from the GNSS hardware to the consumers of
+  parsed data: Serial UART → NMEA sentence buffering → TinyGPS++ parsing →
   GpsDataAssembler extraction → GPSDataHub publication.
 
-- **NMEA Pipeline** — the fan-out path for raw NMEA sentences: GPS Pipeline
-  deposits sentences into the NmeaRingBuffer; NmeaDispatcher consumes and
-  fans out to NmeaServer (TCP) and NmeaMqttBridge (MQTT).
+- **NMEA Pipeline** - the path that distributes raw NMEA sentences. The GPS Pipeline puts sentences into the NmeaRingBuffer. NmeaDispatcher reads them and passes each one to NmeaServer (TCP) and NmeaMqttBridge (MQTT).
 
 - **MQTT Pipeline** — all MQTT publishing paths: parsed GPS JSON via
   MqttPublisher (subscribed to GPSDataHub), and raw NMEA via
@@ -61,8 +59,8 @@ discussions, ADRs, and code reviews use these terms consistently.
 
 ## Communication Primitives
 
-- **Hub** — a pub/sub mechanism where producers publish data and consumers
-  subscribe for notifications. In GNSSpot: GPSDataHub publishes GPSData;
+- **Hub** — a publish/subscribe (pub/sub) mechanism: producers publish data
+  and consumers subscribe to notifications. In GNSSpot: GPSDataHub publishes GPSData;
   MqttPublisher subscribes for JSON publishing; StatusCollector polls for
   display snapshots.
 
@@ -70,22 +68,15 @@ discussions, ADRs, and code reviews use these terms consistently.
   communication. In GNSSpot: NmeaRingBuffer transports raw NMEA sentences
   from the GPS task to the NMEA dispatcher task.
 
-- **Dispatcher** — a single-consumer, multi-subscriber fan-out for a
-  ringbuffer. Reads items sequentially and invokes all registered callbacks
-  synchronously. In GNSSpot: NmeaDispatcher fans out NMEA sentences.
+- **Dispatcher** - the single consumer of a ringbuffer, which passes each item to many subscribers (fan-out). It reads items one by one and calls all registered callbacks synchronously. In GNSSpot: NmeaDispatcher fans out NMEA sentences.
 
 - **Bridge** — a stateless adapter that translates between two domains
   without owning resources. In GNSSpot: NmeaMqttBridge translates
   NmeaDispatcher callbacks into IMqttPublisher::publish() calls.
 
-- **Collector** — a read-only aggregator that polls multiple data sources
-  and returns a composite snapshot. In GNSSpot: StatusCollector gathers
-  from four sources into StatusData.
+- **Collector** - a read-only module that polls several data sources and combines the results into one snapshot. In GNSSpot: StatusCollector gathers from four sources into StatusData.
 
-- **Seam** — a point in the architecture where behaviour can be altered by
-  substituting an adapter without changing the callers. In GNSSpot:
-  IMqttPublisher is the primary seam, with MqttPublisher and
-  NmeaMqttBridge as adapters.
+- **Seam** - a place in the architecture where you can change behaviour by swapping an adapter, without changing the callers. In GNSSpot: IMqttPublisher is the primary seam, with MqttPublisher and NmeaMqttBridge as adapters.
 
 - **Adapter** — a concrete implementation behind a seam. MqttPublisher
   adapts PubSubClient to the IMqttPublisher interface; NmeaMqttBridge
@@ -96,9 +87,7 @@ discussions, ADRs, and code reviews use these terms consistently.
 - **PPS** — Pulse Per Second, a hardware signal from the GNSS module on a
   dedicated GPIO. Used for sub-microsecond RTC discipline via interrupt.
 
-- **RTC Discipline** — the two-phase process of aligning the ESP32 system
-  clock to GPS time: Phase 1 uses NMEA time-of-day + PPS for initial
-  absolute sync; Phase 2 uses PPS edges for ongoing sub-second correction.
+- **RTC Discipline** - keeping the ESP32 system clock (RTC, real-time clock) aligned to GPS time. Phase 1 sets the absolute time from the NMEA time of day + PPS. Phase 2 uses PPS edges to keep correcting the sub-second part.
 
 ## Operational Concepts
 

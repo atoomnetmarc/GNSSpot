@@ -2,22 +2,15 @@
 
 ## Problem Statement
 
-GNSSpot displays sensitive operational data on its TFT screen: GPS coordinates,
-WiFi SSID, IP address, NMEA client counts, and mDNS hostnames. When a user wants
-to share a screenshot — for debugging, community posts, or documentation — they
-inadvertently expose real GPS location, network topology, and device identity.
+GNSSpot shows sensitive data on its TFT screen: GPS coordinates, WiFi SSID, IP address, NMEA client counts, and mDNS hostnames. Users share screenshots for debugging, community posts, or documentation. Such a screenshot exposes the real GPS location, the network topology, and the device identity.
 
-The user must either
-manually redact the image after saving, or avoid sharing screenshots entirely.
+Without a doxing-free mode, users must redact the image by hand or not share screenshots at all.
 
 ## Solution
 
-A toggle in the WebUI System tab enables "doxing-free" mode. When active, the
-TFT display replaces sensitive data with fake placeholder values. The screenshot
-feature captures the sanitized display automatically — no post-processing needed.
+A toggle in the WebUI System tab enables "doxing-free" mode. When it is on, the TFT display shows fake values instead of sensitive data. The screenshot feature captures this sanitized display, so no post-processing is needed.
 
-The toggle is **volatile** — it resets to off on reboot. This prevents accidental
-persistent sanitization and keeps the NVS clean.
+The toggle is **volatile**: it resets to off on reboot. The device cannot stay in sanitized mode by accident, and the NVS stays clean.
 
 ### Fake Data
 
@@ -49,15 +42,9 @@ The following fields are left untouched — they contain no sensitive data:
 
 ## Architecture
 
-The sanitization happens in [`StatusCollector::collect()`](lib/StatusCollector/src/StatusCollector.cpp),
-the single choke point where all display data converges. After gathering real data
-from GPSDataHub, WiFiManager, NmeaServer, and MqttPublisher, the `sanitize()` method
-overwrites sensitive fields if the volatile `mDoxFreeEnabled` flag is set.
+The sanitization happens in [`StatusCollector::collect()`](lib/StatusCollector/src/StatusCollector.cpp), the single place where all display data comes together. It first gathers real data from GPSDataHub, WiFiManager, NmeaServer, and MqttPublisher. Then the `sanitize()` method overwrites the sensitive fields if the volatile `mDoxFreeEnabled` flag is set.
 
-[`TftStatus::renderData()`](lib/TftStatus/src/TftStatus.cpp) is a pure function —
-it renders whatever `StatusData` it receives, with no knowledge of dox-free mode.
-The screenshot feature captures whatever is on the physical TFT, so sanitized
-screenshots require no changes to screenshot code.
+[`TftStatus::renderData()`](lib/TftStatus/src/TftStatus.cpp) is a pure function: it renders whatever `StatusData` it receives and knows nothing about dox-free mode. The screenshot feature captures whatever is on the physical TFT, so the screenshot code needs no changes.
 
 ### Data Flow
 
@@ -84,17 +71,15 @@ TFT refresh (1s) → StatusCollector::collect() → sanitize(data) → TftStatus
 
 ## Testing Decisions
 
-The `sanitize()` method writes directly to `StatusData` fields — plain data
-assignment with no side effects. A host test can verify that all sensitive
-fields are overwritten with the expected fake values and that non-sensitive
-fields pass through unchanged. The volatile flag behavior (reset on construction)
-is verified by the existing test infrastructure.
+The `sanitize()` method writes directly to `StatusData` fields: plain data assignment with no side effects. A host test can check that all sensitive fields get the expected fake values and that the other fields pass through unchanged. The existing test infrastructure verifies that the volatile flag resets on construction.
 
-Manual verification: toggle dox-free ON in WebUI, verify TFT shows fake GPS coords
-(`52.133438, 6.006702`), fake time (`13:37:37 UTC`), fake WiFi (`MyWiFi`, `-42 dBm`,
-`192.168.1.100`), fake clients (`4/10`). Capture screenshot, verify PNG contains
-fake data. Toggle OFF, verify real data returns. Reboot device, verify dox-free
-is OFF by default.
+Manual verification:
+
+1. Turn dox-free ON in the WebUI.
+2. Check that the TFT shows fake GPS coords (`52.133438, 6.006702`), fake time (`13:37:37 UTC`), fake WiFi (`MyWiFi`, `-42 dBm`, `192.168.1.100`), and fake clients (`4/10`).
+3. Capture a screenshot and check that the PNG contains the fake data.
+4. Turn dox-free OFF and check that the real data returns.
+5. Reboot the device and check that dox-free is OFF by default.
 
 ## Out of Scope
 

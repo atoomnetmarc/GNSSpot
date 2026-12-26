@@ -2,23 +2,34 @@
 
 ## Problem Statement
 
-GNSSpot is designed as a hackerspace integration hub — a device that publishes GNSS data via NMEA TCP and MQTT for others to build upon. However, when a hackerspace visitor first encounters the device on the network, they cannot discover what it is, what services it offers, or how to connect to it.
+GNSSpot is a hackerspace integration hub: a device that publishes GNSS data via NMEA TCP and MQTT for others to build on. Visitors who find the device on the network must be able to discover what it is, what services it offers, and how to connect to it.
 
-Currently, the only MQTT topic published with the retained flag is `{topicBase}/status` (an LWT "online"/"offline" message). A visitor running `mosquitto_sub -t '#' -v` sees nothing that identifies the device, its IP addresses, its mDNS hostname, its firmware version, or its capabilities. They must already know what GNSSpot is and which topics it publishes to — defeating the purpose of a discoverable integration hub.
+A retained `{topicBase}/status` topic (an LWT "online"/"offline" message) is not enough for that. If it is the only retained topic, a visitor running `mosquitto_sub -t '#' -v` sees nothing that identifies the device, its IP addresses, its mDNS hostname, its firmware version, or its capabilities. They must already know what GNSSpot is and which topics it publishes to.
 
-Additionally, the product name "GNSSpot" and version "v1.0" are hardcoded as raw strings in seven different source files. Changing the product name or bumping the version requires finding and editing every occurrence manually. There is no single source of truth.
+The product name and version need a single source of truth. When "GNSSpot" and "v1.0" are hardcoded as raw strings in seven different source files, you must find and edit every occurrence by hand to change them.
 
 ## Solution
 
 ### Version Standardization
-A single `Version` namespace provides the canonical product name and version, injected at compile time via PlatformIO build flags. All hardcoded "GNSSpot" and "v1.0" strings are replaced with `Version::Name`, `Version::Number`, or `Version::FullLabel`. The hostname derivation logic in the NMEA Server and MQTT Publisher uses `Version::Name` (lowercased) as its base, making the mDNS hostname automatically follow any product rename.
+A single `Version` namespace provides the product name and version. PlatformIO build flags set them at compile time. The code uses `Version::Name`, `Version::Number`, or `Version::FullLabel` instead of hardcoded "GNSSpot" and "v1.0" strings. The NMEA Server and MQTT Publisher build the hostname from `Version::Name` (lowercased), so the mDNS hostname automatically follows a product rename.
 
 ### MQTT Device Discovery
-Nine new MQTT topics are introduced in two layers:
+Nine MQTT topics describe the device, in two layers.
 
-**Discovery Layer (6 topics, all retained)** — published once when the MQTT connection is established. These topics give a new subscriber immediate, complete knowledge of the device: its hostname, network addresses (IPv4 and all IPv6), WiFi mode and signal strength, NMEA TCP port, mDNS service type, firmware version and build date, SDK version, a machine-readable list of capabilities, the current configuration toggle states, and the last boot reason with timestamp.
+**Discovery Layer (6 topics, all retained)** - published once when the MQTT connection is established. These topics tell a new subscriber immediately everything about the device:
 
-**Telemetry Layer (3 topics, periodic, not retained)** — published on regular intervals: WiFi RSSI (30s) for signal quality monitoring, NMEA server stats including client count and sentence drops (10s), and system health including free heap and uptime (60s).
+- Hostname
+- Network addresses (IPv4 and all IPv6), WiFi mode and signal strength, NMEA TCP port, mDNS service type
+- Firmware version and build date, SDK version
+- A machine-readable list of capabilities
+- The current configuration toggle states
+- The last boot reason with timestamp
+
+**Telemetry Layer (3 topics, periodic, not retained)** - published at regular intervals:
+
+- WiFi RSSI (30s), to monitor signal quality
+- NMEA server stats (10s), including client count and sentence drops
+- System health (60s), including free heap and uptime
 
 ## User Stories
 
@@ -42,38 +53,42 @@ Nine new MQTT topics are introduced in two layers:
 ## Implementation Decisions
 
 ### Version Namespace
-A compile-time `Version` namespace is introduced, populated from PlatformIO build flags `PRODUCT_NAME` and `PRODUCT_VERSION`. This provides four constants: `Name`, `Number`, `BuildDate`, and `FullLabel` (e.g., "GNSSpot v1.0.0"). Every module that previously hardcoded the product name or version now includes this namespace and uses its constants.
+The compile-time `Version` namespace gets its values from the PlatformIO build flags `PRODUCT_NAME` and `PRODUCT_VERSION`. It provides four constants: `Name`, `Number`, `BuildDate`, and `FullLabel` (e.g., "GNSSpot v1.0.0"). Every module that needs the product name or version uses these constants.
 
 ### DeviceInfo Struct
-The MQTT Publisher's initialization grows too many parameters. A `DeviceInfo` struct groups the device identity data: hostname, firmware version, build date, configuration toggle states, and an optional pointer to the NMEA Server for periodic statistics. This struct is passed to the Publisher during wiring, keeping the initialization interface manageable.
+A `DeviceInfo` struct groups the device identity data: hostname, firmware version, build date, configuration toggle states, and an optional pointer to the NMEA Server for periodic statistics. The setup code passes this struct to the MQTT Publisher, so that its initialization does not need too many parameters.
 
 ### Discovery Publication Timing
-All six retained discovery topics are published from the MQTT Publisher's `onMqttConnected` handler — after the LWT "online" message. This fires on both initial connection and every successful reconnect. The boot info topic is only published on the first connect (tracked via a flag), since boot reason doesn't change across reconnects.
+The MQTT Publisher's `onMqttConnected` handler publishes all six retained discovery topics, after the LWT "online" message. The handler runs on the initial connection and on every successful reconnect. The boot info topic is the exception: a flag makes sure that it is published only on the first connect, because the boot reason doesn't change across reconnects.
 
 ### Periodic Publication
-Three millisecond-based timers in the Publisher's FreeRTOS task loop trigger the telemetry topics. Timers are non-blocking — they check elapsed time and publish if the interval has passed. The NMEA Server statistics are read via the optional pointer in the DeviceInfo struct; if no NMEA Server is configured, that topic is simply not published.
+Three millisecond-based timers in the Publisher's FreeRTOS task loop trigger the telemetry topics. The timers do not block: they check the elapsed time and publish if the interval has passed. The Publisher reads the NMEA Server statistics through the optional pointer in the DeviceInfo struct. If no NMEA Server is configured, it does not publish that topic.
 
 ### mDNS TXT Record De-duplication
-The NMEA Server currently registers the same mDNS TXT record ("device" = product name) in two different code paths. This is consolidated into a single registration call, using the Version namespace for the value.
+The NMEA Server registers the mDNS TXT record ("device" = product name) in a single call, not in two different code paths. The value comes from the Version namespace.
 
 ### Hostname Derivation
-Both the NMEA Server's mDNS hostname builder and the MQTT Publisher's hostname fallback logic use the product name (lowercased) plus the last three bytes of the WiFi STA MAC address. Changing the product name changes all derived hostnames automatically.
+The mDNS hostname of the NMEA Server and the fallback hostname of the MQTT Publisher have the same form: the product name (lowercased) plus the last three bytes of the WiFi STA MAC address. If you change the product name, all these hostnames change automatically.
 
 ## Testing Decisions
 
-Existing module-level tests (GPS Data Hub, NMEA MQTT Bridge, NMEA Sentence Buffer) continue to pass. New tests can follow the established pattern of testing through the IMqttPublisher Seam with a mock Adapter that records published topics and payloads for assertion. Manual MQTT verification with a subscriber confirms all nine topics appear with correct content and timing. No automated tests are required for this PRD.
+This PRD requires no automated tests. The existing module-level tests (GPS Data Hub, NMEA MQTT Bridge, NMEA Sentence Buffer) must continue to pass.
+
+New tests can use the established pattern: test through the IMqttPublisher Seam with a mock Adapter that records published topics and payloads, so that the test can check them.
+
+For manual verification, use an MQTT subscriber to check that all nine topics appear with correct content and timing.
 
 ## Out of Scope
 
 - Home Assistant MQTT Discovery format (separate feature)
 - Web UI version display (cosmetic, not architectural)
 - Changing individual library version numbers in library.json files (these track per-library API versions, not the product version)
-- Event-based topics (WiFi disconnect, MQTT disconnect) — these are inherently unpublishable when the transport is down
-- Runtime configuration changes being reflected in retained topics (retained topics reflect the state at publish time; a future PRD could add re-publication on config change)
+- Event-based topics (WiFi disconnect, MQTT disconnect), because the device cannot publish them when the connection is down
+- Updating retained topics when the configuration changes at runtime (retained topics show the state at publish time; publishing again after a config change needs a separate PRD)
 - Changing the PlatformIO environment name in platformio.ini (cosmetic)
 
 ## Further Notes
 
-The capabilities list is intentionally static — it describes what this firmware build can do, not what's currently enabled. The config topic covers current toggle states. This separation allows a dashboard to know "this device supports NMEA MQTT forwarding" even if it's currently disabled, and offer a control to enable it.
+The capabilities list is intentionally static: it describes what this firmware build can do, not what is enabled. The config topic shows the current toggle states. This way, a dashboard knows "this device supports NMEA MQTT forwarding" even when it is disabled, and can offer a control to enable it.
 
-The retained discovery topics will persist on the MQTT broker until the broker restarts or the topics are explicitly cleared. The LWT mechanism clears `{topicBase}/status` (by setting it to "offline" on disconnect) but does not clear the discovery topics — this is intentional, as the device identity and capabilities remain valid even when the device is temporarily offline. A new connect overwrites them with fresh data.
+The retained discovery topics stay on the MQTT broker until the broker restarts or someone clears them. When the device disconnects, the LWT mechanism sets `{topicBase}/status` to "offline" but leaves the discovery topics alone. This is intentional: the device identity and capabilities remain valid while the device is temporarily offline. A new connect overwrites them with fresh data.

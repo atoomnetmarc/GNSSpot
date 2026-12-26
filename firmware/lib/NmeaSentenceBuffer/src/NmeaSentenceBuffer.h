@@ -17,12 +17,11 @@
 /**
  * @brief Buffers incoming NMEA characters and detects complete sentences
  *
- * Encapsulates the 128-byte char buffer and \\r\\n detection previously
- * embedded in gpsTask. feed() returns a pointer to the completed
- * sentence (null-terminated, \\r/\\n stripped), valid until the next
- * feed() call.
+ * Contains the 128-byte char buffer and the \\r\\n detection. feed()
+ * returns a pointer to the completed sentence (null-terminated, \\r/\\n
+ * stripped), valid until the next feed() call.
  *
- * Sentence detection reproduces GpsParser.cpp:103 exactly:
+ * Sentence detection:
  * - \\n always triggers completion
  * - Bare \\r triggers completion (\\r\\n double-fire guard: \\r is ignored
  *   when preceded by \\n)

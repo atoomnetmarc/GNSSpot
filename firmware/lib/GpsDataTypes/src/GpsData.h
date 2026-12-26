@@ -15,9 +15,9 @@ struct GPSData {
                             D3 };
 
     GpsFixType FixType = GpsFixType::NONE;
-    float Pdop = -1.0F;      // Position DOP (unitless, from GNGSA field 15) - -1 = invalid
-    float Hdop = -1.0F;      // Horizontal DOP (unitless, from GNGSA field 16) - -1 = invalid
-    float Vdop = -1.0F;      // Vertical DOP (unitless, from GNGSA field 17) - -1 = invalid
+    float Pdop = -1.0F;      // Position DOP (unitless, from GNGSA field 15), -1 = invalid
+    float Hdop = -1.0F;      // Horizontal DOP (unitless, from GNGSA field 16), -1 = invalid
+    float Vdop = -1.0F;      // Vertical DOP (unitless, from GNGSA field 17), -1 = invalid
     uint8_t Satellites = 0;
     uint16_t Year = 0;
     uint8_t Month = 0, Day = 0;

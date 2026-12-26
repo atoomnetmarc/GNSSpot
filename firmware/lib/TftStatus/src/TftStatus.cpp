@@ -7,8 +7,8 @@
  * White labels, yellow values on TFT_BLUE background — classic Award BIOS look.
  * Title bar (project + version + UTC time) above double-line frame.
  *
- * M5: renderData() is a pure function of StatusData — receives a snapshot
- * collected by StatusCollector. Data fetching and rendering are separated.
+ * renderData() is a pure function of StatusData: it receives a snapshot
+ * from StatusCollector and does not fetch data itself.
  *
  * @copyright 2026 Marc Ketel
  * SPDX-License-Identifier: Apache-2.0

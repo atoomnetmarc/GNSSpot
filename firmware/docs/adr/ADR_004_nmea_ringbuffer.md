@@ -4,25 +4,15 @@
 
 ## Context
 
-Raw NMEA sentences arrive in the GPS parser task and must be forwarded to
-the NMEA Dispatcher task for fan-out to TCP clients and MQTT. These tasks
-run at different FreeRTOS priorities and must not block each other. A mutex
-would introduce priority inversion risk and add overhead on every sentence.
+Raw NMEA sentences arrive in the GPS parser task. That task must pass them to the NMEA Dispatcher task, which distributes them to TCP clients and MQTT. The two tasks run at different FreeRTOS priorities and must not block each other. A mutex adds overhead to every sentence and risks priority inversion.
 
 ## Decision
 
-NMEA sentences are transported between tasks through a lock-free FreeRTOS
-ringbuffer. The ringbuffer is encapsulated in an Adapter that provides
-send, receive, return, and drop-counting operations. Only one producer (GPS
-task) and one consumer (NMEA Dispatcher task) exist, so no additional
-synchronisation is needed.
+A lock-free FreeRTOS ringbuffer carries NMEA sentences between the tasks. An Adapter wraps the ringbuffer and offers operations to send, receive, return, and count drops. There is only one producer (GPS task) and one consumer (NMEA Dispatcher task), so no extra synchronisation is needed.
 
 ## Consequences
 
-- Zero locking overhead on the NMEA hot path.
-- Fixed memory footprint — the ringbuffer size is set at creation time.
-- Overflow is handled by dropping the oldest item and incrementing a drop
-  counter; consumers can detect data loss.
-- FreeRTOS ringbuffer semantics (single consumer) mean the NMEA Dispatcher
-  must be the sole reader; fan-out to multiple consumers happens within
-  the Dispatcher, not from the ringbuffer.
+- NMEA sentences pass between the tasks without any locking overhead.
+- The memory footprint is fixed: the ringbuffer size is set at creation time.
+- On overflow, the oldest item is dropped and a drop counter goes up. Consumers can use the counter to detect data loss.
+- A FreeRTOS ringbuffer has a single consumer, so the NMEA Dispatcher must be the only reader. The Dispatcher distributes sentences to multiple consumers; the ringbuffer does not.

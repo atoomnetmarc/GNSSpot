@@ -2,9 +2,9 @@
  * @file MqttPublisher.h
  * @brief GNSSpot MQTT publisher — PubSubClient adapter
  *
- * Publiceert GNSS-data naar een MQTT-broker:
- *   - {prefix}/gnss      — geparste data als JSON (QoS 0)
- *   - {prefix}/gnss/last — laatste positie als JSON (retained)
+ * Publishes GNSS data to an MQTT broker:
+ *   - {prefix}/gnss      - parsed data as JSON (QoS 0)
+ *   - {prefix}/gnss/last - last position as JSON (retained)
  *   - {prefix}/status    — retained "online"/"offline" (LWT)
  *   - {prefix}/device/…  — 6 retained discovery topics (published once on connect)
  *   - {prefix}/wifi/rssi — periodic RSSI (30s)
@@ -49,14 +49,14 @@ struct DeviceInfo {
 /**
  * @brief MQTT publisher adapter — FreeRTOS task + GPSDataHub subscription + PubSubClient wrapper
  *
- * Dependency injection: PubSubClient& wordt extern beheerd (in main.cpp).
+ * Dependency injection: main.cpp owns the PubSubClient.
  * MqttPublisher is the sole adapter of IMqttPublisher — all MQTT publishing goes through
  * the IMqttPublisher::publish() seam. Raw NMEA forwarding lives in NmeaMqttBridge.
  */
 class MqttPublisher : public IMqttPublisher {
 public:
     /// Store references, create FreeRTOS task, subscribe to GPSDataHub.
-    /// Call once in setup(). PubSubClient hoeft nog niet verbonden te zijn.
+    /// Call once in setup(). The PubSubClient does not have to be connected yet.
     /// @param deviceInfo Optional device metadata for discovery topics (defaults to Version::Name/Number)
     void begin(PubSubClient &mqttClient, const String &topicBase, GPSDataHub &gpsHub,
                const DeviceInfo &deviceInfo = {});
@@ -66,14 +66,14 @@ public:
     /// Returns true on successful MQTT CONNECT.
     bool connect(const String &broker, uint16_t port, const String &user = "", const String &pass = "");
 
-    /// Publish retained "online" status + discovery topics — call na succesvolle MQTT connect
+    /// Publish retained "online" status + discovery topics; call after a successful MQTT connect
     void onMqttConnected();
 
     // --- IMqttPublisher interface ---
     bool publish(const char *topic, const char *payload, bool retained = false) override;
     String getTopicBase() const override;
 
-    // --- Topic-specifieke publicatie ---
+    // --- Topic-specific publishing ---
     void publishParsed(const GPSData &data);
     void publishStatus(const char *status); // "online" | "offline"
 
@@ -117,7 +117,7 @@ private:
     IPAddress mPublishedIpv6;
     bool mBootInfoPublished = false;
 
-    // FreeRTOS task — wacht op GPSDataHub notifications
+    // FreeRTOS task - waits for GPSDataHub notifications
     static void publisherTask(void *pvParameters);
     void taskLoop();
 
@@ -135,7 +135,7 @@ private:
     void publishStoredLastFix();
     void publishLastFixPosition(double latitude, double longitude, double altitude, const char *time);
 
-    // JSON serialisatie
+    // JSON serialization
     String serializeGpsData(const GPSData &data) const;
     String serializeLastFix(double latitude, double longitude, double altitude, const char *time) const;
 

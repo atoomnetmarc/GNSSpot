@@ -200,7 +200,7 @@ void test_buffer_overflow(void) {
 
     TEST_ASSERT_GREATER_THAN(0, buf.overflowCount());
 
-    // After overflow, buffer reset but residual overflow chars remain.
+    // An overflow resets the buffer, but the characters fed after it remain.
     // Call reset() to discard them before feeding a new sentence.
     buf.reset();
     const char *sentence = feedString(buf, "$GPGGA,after_overflow\n");
@@ -244,7 +244,7 @@ void test_pointer_valid_until_next_feed(void) {
     // just verifying the pattern doesn't crash
 }
 
-// -- Test 12: Exact-match \n behavior from GpsParser.cpp:103 ---------------
+// -- Test 12: Single \n completes an empty sentence ------------------------
 
 void test_newline_always_triggers(void) {
     NmeaSentenceBuffer buf;
@@ -257,7 +257,7 @@ void test_newline_always_triggers(void) {
     TEST_ASSERT_EQUAL(0, strlen(r));
 }
 
-// -- Test 13: Exact-match bare \r with guard from GpsParser.cpp:103 --------
+// -- Test 13: Bare \r completes a sentence, with the double-fire guard -----
 
 void test_bare_cr_triggers_when_not_preceded_by_lf(void) {
     NmeaSentenceBuffer buf;

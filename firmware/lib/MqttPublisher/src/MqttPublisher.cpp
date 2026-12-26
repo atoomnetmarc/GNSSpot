@@ -111,7 +111,7 @@ bool MqttPublisher::publish(const char *topic, const char *payload, bool retaine
     return ok;
 }
 
-// --- Topic-specifieke publicatie ---
+// --- Topic-specific publishing ---
 
 void MqttPublisher::publishParsed(const GPSData &data) {
     String json = serializeGpsData(data);
@@ -406,7 +406,7 @@ bool MqttPublisher::attemptConnect() {
 }
 
 // ---------------------------------------------------------------------------
-// JSON serialisatie
+// JSON serialization
 // ---------------------------------------------------------------------------
 
 String MqttPublisher::serializeGpsData(const GPSData &data) const {
@@ -427,7 +427,7 @@ String MqttPublisher::serializeGpsData(const GPSData &data) const {
     }
     doc["fix"] = fixStr;
 
-    // Coordinates (6 decimalen via standaard ArduinoJson double serialisatie)
+    // Coordinates (6 decimals via the default ArduinoJson double serialization)
     doc["lat"] = data.Latitude;
     doc["lon"] = data.Longitude;
     doc["alt"] = data.Altitude;

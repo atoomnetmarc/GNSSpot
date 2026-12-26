@@ -54,9 +54,9 @@
 
 - Library code in `lib/<Name>/src/`
 - Application code in `src/`
-- All module instances created as `static` globals in [`src/main.cpp`](src/main.cpp)
-- Dependencies injected via `begin()` methods, not constructors (consistent with Arduino initialization model)
-- Forward declarations in headers minimize coupling
+- All module instances are `static` globals in [`src/main.cpp`](src/main.cpp)
+- Modules receive their dependencies through `begin()` methods, not constructors. This fits the Arduino initialization model.
+- Forward declarations in headers keep coupling low
 
 | Library | Purpose |
 |---------|---------|
@@ -87,9 +87,11 @@
 | `DevicePortal` | Async web server, UI shell (Device, Settings, WiFi, Time, Firmware tabs), session login, SSE state stream, OTA upload, config AP with captive DNS |
 | `SerialCLI` | Command line on the USB serial port |
 
-The web UI is the DevicePortal shell. [`webui/app-extra.js`](../webui/app-extra.js) adds the GNSS tab (MQTT, NMEA, AP password, reboot, factory reset) and the Display tab (TFT screenshot, dox-free and AP screen toggles, BIOS boot). The DevicePortal generator gzips `webui/` into `include/WebContent.h` at build time. Write routes require an unlocked session unless no portal password is set or the config AP is active.
+The web UI is the DevicePortal shell. [`webui/app-extra.js`](../webui/app-extra.js) adds the GNSS tab (MQTT, NMEA, AP password, reboot, factory reset) and the Display tab (TFT screenshot, dox-free and AP screen toggles, BIOS boot). The DevicePortal generator gzips `webui/` into `include/WebContent.h` at build time.
 
-The serial CLI registers the ConfigStore commands (`hostname`, `time`) plus `status`, `wifi`, `portal`, `mqtt`, `display`, `info`, `heap`, `tasks`, `reboot` and `factoryreset` in [`src/SerialCliCommands.cpp`](../src/SerialCliCommands.cpp).
+Write routes require an unlocked session. There are two exceptions: when no portal password is set, and when the config AP is active.
+
+The serial CLI has the ConfigStore commands (`hostname`, `time`) plus `status`, `wifi`, `portal`, `mqtt`, `display`, `info`, `heap`, `tasks`, `reboot` and `factoryreset` in [`src/SerialCliCommands.cpp`](../src/SerialCliCommands.cpp).
 
 ## FreeRTOS Tasks
 
@@ -153,13 +155,18 @@ DevicePortal
 ## Key Design Decisions
 
 - **No dynamic allocation during operation**: All module instances are static globals
-- **Poll-based WiFi state machine**: WiFiManager polls `WiFi.status()` in `update()` with connection timeout (15s) per network, explicit `WiFi.disconnect()` before retry, exponential backoff (5s→60s), and delayed AP fallback after 2 failed cycles. No dependency on Arduino WiFi events.
-- **DevicePortal owns the config AP**: WiFiManager only triggers it. The station keeps retrying while the AP runs. A fallback AP, or an AP during a WiFi credentials change, stops once the station connects. An AP started at boot without networks, or with `portal on`, stays up until a network is saved or `portal off`.
-- **Callback-based WiFi integration**: WiFiManager fires `std::function` callbacks on state changes (preserved from poll-based engine)
-- **Pub/sub for GPS data**: GPSDataHub decouples GPS parser from consumers via FreeRTOS task notification
-- **Ringbuffer for NMEA**: Lock-free IPC between GPS task and NMEA dispatcher, encapsulated in `NmeaRingBuffer`
-- **IMqttPublisher interface**: Enables mock-based testing — two real adapters (`MqttPublisher` for JSON, `NmeaMqttBridge` for raw NMEA)
-- **StatusCollector horizontal split**: Data gathering and rendering are separate concerns — `renderData(StatusData)` is a pure function, testable without hardware
-- **GpsDataAssembler pure function**: GPS data extraction is separated from I/O concerns, host-testable with recorded NMEA sentences
-- **Remembered fix never feeds NMEA output**: a cached position is shown with `--` for fix, satellites and HDOP plus an explicit age, and is published as retained state on `{topicBase}/gnss/last`
-- **Bounded NVS writes**: movement >100 m is rate-limited to one write per hour, with a 24 h heartbeat for stationary devices
+- **Poll-based WiFi state machine**: WiFiManager polls `WiFi.status()` in `update()` and does not depend on Arduino WiFi events.
+  - Each network has a connection timeout (15s).
+  - Before a retry, WiFiManager calls `WiFi.disconnect()` and waits with exponential backoff (5s→60s).
+  - After 2 failed cycles it triggers the AP fallback.
+- **DevicePortal owns the config AP**: WiFiManager only triggers it. The station keeps retrying while the AP runs.
+  - A fallback AP, or an AP during a WiFi credentials change, stops once the station connects.
+  - An AP started at boot without networks, or with `portal on`, stays up until you save a network or run `portal off`.
+- **Callback-based WiFi integration**: WiFiManager calls `std::function` callbacks when its state changes.
+- **Pub/sub for GPS data**: The GPS parser does not know its consumers. GPSDataHub notifies them with FreeRTOS task notifications.
+- **Ringbuffer for NMEA**: `NmeaRingBuffer` passes sentences from the GPS task to the NMEA dispatcher without locks.
+- **IMqttPublisher interface**: Makes tests with a mock possible. It has two real adapters: `MqttPublisher` for JSON and `NmeaMqttBridge` for raw NMEA.
+- **StatusCollector split from rendering**: StatusCollector gathers data and TftStatus renders it. `renderData(StatusData)` is a pure function that you can test without hardware.
+- **GpsDataAssembler pure function**: GPS data extraction does no I/O, so you can test it on the host with recorded NMEA sentences.
+- **Remembered fix never feeds NMEA output**: The display shows a cached position with its age, and with `--` for fix, satellites and HDOP. MQTT clients get it as a retained message on `{topicBase}/gnss/last`.
+- **Bounded NVS writes**: After a move of >100 m, the device writes at most once per hour. A stationary device writes once every 24 h.

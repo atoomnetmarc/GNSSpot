@@ -1,5 +1,5 @@
 /**
- * @brief GPS Data
+ * @brief GPS data hub implementation
  *
  * @copyright 2025-2026 Marc Ketel
  * SPDX-License-Identifier: Apache-2.0

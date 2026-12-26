@@ -1,6 +1,6 @@
 /**
  * @file main.cpp
- * @brief Application entry point — DI-wiring for all modules
+ * @brief Application entry point - dependency injection wiring for all modules
  *
  * Initializes the config stack (AppConfig, WiFiManager, DevicePortal, SerialCli),
  * GPS subsystem, and connects all modules via dependency injection.
@@ -29,7 +29,7 @@
 #include <DevicePortal.h>
 #include <SerialCli.h>
 
-// Eigen modules
+// Own modules
 #include "BiosBoot.h"
 #include "GpsDataHub.h"
 #include "GpsParser.h"
@@ -126,10 +126,10 @@ static NmeaMqttBridge nmeaMqttBridge(mqttPub);
 // --- Remembered fix cache ---
 static LastFixStore lastFixStore;
 
-// --- StatusCollector (M5 — gathers data from five sources for TftStatus) ---
+// --- StatusCollector (gathers data from five sources for TftStatus) ---
 static StatusCollector statusCollector(gpsHub, wifiManager, nmeaServer, mqttPub);
 
-// --- TftStatus (M2 — live data, owns FreeRTOS refresh task) ---
+// --- TftStatus (live data, owns FreeRTOS refresh task) ---
 static TftStatus statusScreen(display, statusCollector);
 
 // Connect to the configured MQTT broker; MqttPublisher stores credentials for auto-reconnect
@@ -152,7 +152,7 @@ void setup() {
     esp_log_level_set("*", ESP_LOG_VERBOSE);
     ESP_LOGI(TAG, "%s starting...", Version::Name);
 
-    // 1. Config laden (genereert OTA/AP password bij eerste boot)
+    // 1. Load config (generates OTA/AP password on first boot)
     appConfig.begin();
     appConfig.loadAll();
 
@@ -171,7 +171,7 @@ void setup() {
         statusScreen.renderLayout();
     });
 
-    // 3. WiFi — begin() initialiseert poll-based state machine; DevicePortal owns the config AP
+    // 3. WiFi - begin() initializes the poll-based state machine; DevicePortal owns the config AP
     wifiManager.begin(appConfig, AP_PREFIX);
     wifiManager.onAPFallback([]() { devicePortal.startConfigAp(); });
     wifiManager.onStopAP([]() { devicePortal.stopConfigAp(); });
@@ -205,7 +205,7 @@ void setup() {
         ESP_LOGI(TAG, "GPS task started");
     }
 
-    // 5. NmeaDispatcher — registreer subscribers
+    // 5. NmeaDispatcher - register subscribers
     nmeaDispatcher.begin(nmeaRingbuffer);
     nmeaDispatcher.subscribe([&](const char *sentence) {
         nmeaServer.onNmeaSentence(sentence);
@@ -217,7 +217,7 @@ void setup() {
     // 6. NmeaServer — initializes mutex + unique mDNS hostname (needed for MQTT DeviceInfo)
     nmeaServer.begin(appConfig.store().hostname());
 
-    // 7. MqttPublisher — begin() creeert FreeRTOS task + GPSDataHub subscription
+    // 7. MqttPublisher - begin() creates FreeRTOS task + GPSDataHub subscription
     {
         DeviceInfo deviceInfo;
         deviceInfo.hostname = nmeaServer.getHostname();
@@ -251,13 +251,13 @@ void setup() {
         // MQTT: MqttPublisher taskLoop() handles auto-reconnect when WiFi returns
     });
 
-    // 8. DevicePortal (UI, WiFi/time/hostname, OTA) + GNSSpot routes + serial CLI
+    // 9. DevicePortal (UI, WiFi/time/hostname, OTA) + GNSSpot routes + serial CLI
     portalRoutes.begin(devicePortal, appConfig, display, statusCollector, biosBoot, gpsHub, lastFixStore);
     devicePortal.begin();
     registerSerialCliCommands(serialCli, cliContext);
 
-    // 9. TftStatus (M2) deferred — starts after BIOS boot animation finishes
-    //    See loop() for deferred begin()
+    // 10. TftStatus starts later, after the BIOS boot animation finishes;
+    //     loop() calls its begin()
     ESP_LOGI(TAG, "Setup complete (TftStatus deferred)");
 }
 
@@ -280,6 +280,6 @@ void loop() {
         statusStarted = true;
     }
 
-    // PubSubClient::loop() is now handled by MqttPublisher task (thread-safe)
+    // The MqttPublisher task calls PubSubClient::loop() (thread-safe)
     delay(1); // yield so IDLE1 runs and the task watchdog stays fed
 }

@@ -1,13 +1,13 @@
 # Coding Style Guide
 
-This document defines the coding style for this project. It complements (but does not duplicate) the automated tools:
+This document defines the coding style for this project. It covers what these automated tools do not check:
 
 - **`.clang-format`** - Handles code formatting (indentation, braces, alignment, whitespace)
 - **`.clang-tidy`** - Handles naming conventions via `readability-identifier-naming` (ClassCase, VariableCase, etc.)
 
 ## File Headers
 
-Every file must contain a header stating the file responsibility:
+Start every file with a header that states what the file is responsible for:
 
 - **Class headers**: Use Doxygen-style format with file description, purpose, and implementation details
 - **`main.cpp`**: Describe the main application entry point and its responsibilities
@@ -25,7 +25,7 @@ Example:
 
 ## Modern C++ Conventions
 
-This project uses modern C++ conventions. Prefer clean, widely compiler-supported constructs over outdated patterns:
+Use modern C++. Prefer clean constructs that most compilers support over outdated patterns:
 
 - Use `#pragma once` for include guards
 - Prefer `nullptr` over `NULL`
@@ -53,11 +53,11 @@ Avoid large, monolithic files. If a file exceeds ~500 lines, consider refactorin
 
 ## Design Patterns
 
-This project uses established design patterns to keep the codebase maintainable, testable, and aligned with industry standards. When adding new functionality, prefer these patterns over ad-hoc solutions.
+This project uses established design patterns, so that the code stays maintainable, testable, and in line with industry standards. When you add functionality, prefer these patterns over ad-hoc solutions.
 
 ### Dependency Injection
 
-Modules receive their dependencies from the outside (via `begin()` methods) rather than creating them internally. Constructor injection is avoided because Arduino/ESP32 constructors run before hardware initialization. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full DI guidelines.
+Modules receive their dependencies through `begin()` methods. They do not create dependencies themselves. Do not inject through constructors, because Arduino/ESP32 constructors run before hardware initialization. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full DI guidelines.
 
 ### Interface-Based Programming
 
@@ -85,7 +85,7 @@ void handleStatus(MqttPublisher& publisher);
 
 ### No Historic References
 
-Do not include comments or documentation describing how code was previously implemented or what it replaced. Only document the current implementation.
+Document only the current implementation. Do not describe how the code used to work or what it replaced.
 
 ### Doxygen Documentation
 
@@ -121,9 +121,9 @@ constexpr uint32_t DEFAULT_BAUD_RATE = 115200;
 ### Task Management
 
 - Use literal values directly in `xTaskCreate()` calls (avoid unnecessary constants)
-- Default stack size: 4096 bytes, adjust based on complexity
+- Start with a stack size of 4096 bytes and adjust it to the complexity of the task
 - Always declare `TaskHandle_t mTaskHandle = nullptr` as a member
-- Update handle on task creation, reset on task deletion
+- Update the handle when you create the task, and reset it when you delete the task
 
 ### Task Functions
 
@@ -149,7 +149,7 @@ static void gpsTask(void* pvParameters) {
 - Implement proper `begin()` and `stopTask()` methods
 - Use `vTaskDelete(NULL)` in task functions when done
 - Handle task state with `m_taskRunning` flag or nullable task handle
-- For embedded systems running indefinitely: Avoid destructors that delete tasks
+- Avoid destructors that delete tasks, because an embedded system runs indefinitely
 
 ## Memory Management
 
@@ -197,11 +197,16 @@ ESP_LOGI(TAG, "Config loaded — SSID: %s, MQTT broker: %s", ssid.c_str(), broke
 
 ### Log verbosity
 
-All project logging uses `ESP_LOGx`. Arduino-ESP32 3.x normally redefines those macros to Arduino `log_x()` calls, which are gated by `CORE_DEBUG_LEVEL`. To keep the native ESP-IDF logger, `-DUSE_ESP_IDF_LOG` is set in [`../platformio.ini`](../platformio.ini). Verbosity is then set in two places: `-DLOG_LOCAL_LEVEL=5` compiles the messages into the binary, and `esp_log_level_set("*", ESP_LOG_VERBOSE)` in [`../src/main.cpp`](../src/main.cpp) enables them at runtime. Arduino/library `log_x()` output stays at the framework default.
+All project logging uses `ESP_LOGx`. Two places set the verbosity:
+
+- `-DLOG_LOCAL_LEVEL=5` compiles the messages into the binary.
+- `esp_log_level_set("*", ESP_LOG_VERBOSE)` in [`../src/main.cpp`](../src/main.cpp) enables them at runtime.
+
+The build flag `-DUSE_ESP_IDF_LOG` in [`../platformio.ini`](../platformio.ini) keeps the native ESP-IDF logger. Without it, Arduino-ESP32 3.x redefines the `ESP_LOGx` macros to Arduino `log_x()` calls, and `CORE_DEBUG_LEVEL` decides which of those appear. Arduino/library `log_x()` output stays at the framework default.
 
 ## Web UI Content
 
-DevicePortal serves static gzipped HTML/CSS/JS from PROGMEM. Its pre-build `generate_webui_header.py` script gzips the project `webui/` files (`app-extra.js`, `app-extra.css`) into `WEBUI_*` byte arrays in `include/WebContent.h`. No runtime template processing is used.
+DevicePortal serves static gzipped HTML/CSS/JS from PROGMEM. Before each build, its `generate_webui_header.py` script gzips the project `webui/` files (`app-extra.js`, `app-extra.css`) into `WEBUI_*` byte arrays in `include/WebContent.h`. There is no template processing at runtime.
 
 ## Error Handling
 
@@ -212,18 +217,18 @@ DevicePortal serves static gzipped HTML/CSS/JS from PROGMEM. Its pre-build `gene
 
 ## Build and Validation
 
-- Run `pio run` to check program after **and during** changes to source files
+- Run `pio run` to check the program after **and during** changes to source files
 - Always compile after code modifications
 - Test task startup/shutdown sequences
 - Verify queue communication
 
 ## Style Detection
 
-When editing existing files, detect the coding style of that file and continue in that style. Consistency within a file is important.
+When you edit an existing file, follow the style that the file already uses. Consistency within a file is important.
 
 ## No Fancy Tricks
 
-Maintainability and understandability is key. Avoid:
+Code must be easy to understand and maintain. Avoid:
 
 - Overly complex template metaprogramming
 - Obscure language features

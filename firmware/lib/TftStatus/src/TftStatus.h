@@ -7,8 +7,8 @@
  * Two-panel layout: GPS left, status right; network panel below.
  * White labels, yellow values on TFT_BLUE background — classic Award BIOS look.
  *
- * M2: live data from StatusCollector via FreeRTOS task.
- * M3: row-level sprites for flicker-free data updates (320×16 px ≈ 10 KB).
+ * A FreeRTOS task gets live data from StatusCollector.
+ * Row-level sprites give flicker-free data updates (320×16 px ≈ 10 KB).
  *
  * @copyright 2026 Marc Ketel
  * SPDX-License-Identifier: Apache-2.0
@@ -32,15 +32,15 @@ class StatusCollector; // forward decl
  * inner dividers. White labels, yellow values on TFT_BLUE background.
  * Title bar (project name, version, UTC time) sits above the frame.
  *
- * M2: When constructed with a StatusCollector, a FreeRTOS task periodically
- * polls StatusCollector::collect() and renders the StatusData snapshot.
- * M3: Each changed row is drawn entirely into a 320×16 px sprite and
- * pushed atomically to the display, eliminating erase-then-draw flicker.
+ * A FreeRTOS task periodically polls StatusCollector::collect() and
+ * renders the StatusData snapshot. It draws each row into a 320×16 px
+ * sprite and pushes the whole sprite to the display at once, so that you
+ * do not see rows being erased and redrawn.
  */
 class TftStatus {
 public:
     /**
-     * @brief Constructor with StatusCollector for live data (M2)
+     * @brief Constructor with StatusCollector for live data
      *
      * @param display   TFT display adapter
      * @param collector Status data source — polls GPSDataHub, WiFiManager, NmeaServer, MqttPublisher
@@ -48,10 +48,10 @@ public:
     TftStatus(TftDisplay &display, StatusCollector &collector);
 
     /**
-     * @brief Start the periodic refresh task (M2)
+     * @brief Start the periodic refresh task
      *
-     * Renders the static layout (borders + labels), creates a FreeRTOS
-     * task that polls StatusCollector every 1s. No-op if already started.
+     * Renders the static layout (borders + labels) and creates a FreeRTOS
+     * task that polls StatusCollector every 1s. Does nothing if already started.
      */
     void begin();
 
@@ -63,8 +63,8 @@ public:
     /**
      * @brief Render live data values into the pre-drawn layout
      *
-     * Pure function of StatusData — fetches data via StatusCollector
-     * outside this call. Falls back to "---" for unavailable values.
+     * Pure function of StatusData: the caller gets the data from
+     * StatusCollector. Shows "---" for unavailable values.
      * Labels in TFT_WHITE, values in TFT_YELLOW — Award BIOS style.
      */
     void renderData(const StatusData &data);

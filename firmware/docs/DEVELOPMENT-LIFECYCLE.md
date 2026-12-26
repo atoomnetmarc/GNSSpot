@@ -18,7 +18,7 @@ Feature Idea
 
 ## Optional Artifacts
 
-For complex features, additional planning artifacts can be created:
+For complex features, you can create extra planning documents, such as a PRD (Product Requirements Document) or an ADR (Architecture Decision Record):
 
 | Artifact  | Purpose                      | Location              |
 | --------- | ---------------------------- | --------------------- |
@@ -27,12 +27,12 @@ For complex features, additional planning artifacts can be created:
 | Plan      | Implementation breakdown     | `plans/PLAN_*.md`    |
 | Milestones| Phased delivery plan         | `plans/MILESTONES_*.md` |
 
-When using PRD/ADR workflow:
+Rules for PRDs and ADRs:
 
-- Forward references are disallowed: PRD must not reference an ADR, ADR must not reference code
-- Only backward references are allowed: code may reference ADR/PRD, ADR may reference PRD
-- PRD and ADR must be timeless — no temporal references like "the current/previous implementation"
-- PRD must not contain technical decisions; ADR contains the technical decisions
+- Refer only to earlier documents: code may refer to an ADR or PRD, and an ADR may refer to a PRD
+- Do not refer forward: a PRD must not refer to an ADR, and an ADR must not refer to code
+- Write PRDs and ADRs in timeless language: no phrases like "the current/previous implementation"
+- Put technical decisions in the ADR, not in the PRD
 
 ## Quick Reference
 

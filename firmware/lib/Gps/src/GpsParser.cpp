@@ -21,7 +21,7 @@ static const char *tag = "GPS";
 static volatile uint64_t lastPpsTime = 0;
 static volatile bool ppsAvailable = false;
 
-// RTC two-phase discipline (M4.2)
+// RTC two-phase discipline
 static bool rtcSynced = false;
 static unsigned long lastFullSyncCheck = 0;
 static constexpr unsigned long FullSyncIntervalMs = 60000;

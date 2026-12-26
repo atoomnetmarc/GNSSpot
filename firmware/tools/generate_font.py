@@ -12,7 +12,7 @@ GFXfont bitmap format (verified against TFT_eSPI drawChar loop):
   - pcface make_bitmap returns exactly this format — no transpose needed!
 
 Usage:
-    python3 tools/generate_font.py --pcface-dir /pad/naar/pcface/src
+    python3 tools/generate_font.py --pcface-dir /path/to/pcface/src
 
 Requires:
     - Pillow (PIL):  pip install Pillow

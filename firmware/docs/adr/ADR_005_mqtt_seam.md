@@ -4,28 +4,17 @@
 
 ## Context
 
-MQTT publishing is an I/O operation that requires a network connection,
-making it difficult to test logic that depends on it. Two modules publish to
-MQTT: the MqttPublisher (parsed GPS JSON) and the NmeaMqttBridge (raw NMEA
-sentences). Without a Seam, testing the Bridge would require a real MQTT
-broker, and testing the MqttPublisher's JSON serialisation would require
-network mocking.
+MQTT publishing needs a network connection, which makes the logic that depends on it hard to test. Two modules publish to MQTT: the MqttPublisher (parsed GPS JSON) and the NmeaMqttBridge (raw NMEA sentences). Without a Seam, a test of the Bridge needs a real MQTT broker, and a test of the MqttPublisher's JSON serialisation needs a mocked network.
 
 ## Decision
 
-An IMqttPublisher interface defines the publish operation. Two Adapters
-implement it: MqttPublisher wraps PubSubClient for real MQTT transport, and
-NmeaMqttBridge calls publish() for raw NMEA topics. Tests substitute a mock
-Adapter that records calls for assertion.
+An IMqttPublisher interface defines the publish operation. Two Adapters implement it: MqttPublisher wraps PubSubClient for real MQTT transport, and NmeaMqttBridge calls publish() for raw NMEA topics. Tests use a mock Adapter that records calls, so that they can check them.
 
-This is a real Seam: two concrete Adapters exist behind the interface,
-proving the abstraction is not hypothetical.
+This is a real Seam: two concrete Adapters exist behind the interface, so the abstraction is not hypothetical.
 
 ## Consequences
 
-- NmeaMqttBridge logic is host-testable without network dependencies.
-- MqttPublisher JSON serialisation can be tested independently.
-- Adding a third MQTT publishing path (e.g. status heartbeat) requires no
-  interface change — only a new caller of IMqttPublisher::publish().
-- The interface is minimal (one method), keeping Adapter implementation
-  overhead low.
+- You can test the NmeaMqttBridge logic on the host, without a network.
+- You can test the MqttPublisher JSON serialisation independently.
+- A third MQTT publishing path (e.g. status heartbeat) needs no interface change, only a new caller of IMqttPublisher::publish().
+- The interface is minimal (one method), so an Adapter takes little work to write.
