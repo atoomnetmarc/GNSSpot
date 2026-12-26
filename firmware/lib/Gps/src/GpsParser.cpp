@@ -26,7 +26,6 @@ static volatile bool ppsAvailable = false;
 static bool rtcSynced = false;
 static unsigned long lastFullSyncCheck = 0;
 static constexpr unsigned long FullSyncIntervalMs = 60000;
-static constexpr long DriftThresholdSec = 10;
 static constexpr long PpsCorrectionThresholdUs = 1000;
 
 // A position older than this is not a live fix; TinyGPSPlus never invalidates it
@@ -42,6 +41,14 @@ static time_t gpsUnixTime(TinyGPSPlus &gps) {
     const std::chrono::sys_days day = std::chrono::year(gps.date.year()) / gps.date.month() / gps.date.day();
     return static_cast<time_t>(day.time_since_epoch().count()) * 86400 +
            gps.time.hour() * 3600 + gps.time.minute() * 60 + gps.time.second();
+}
+
+/// Unix time of the second that started with the last PPS pulse.
+/// The module sends the NMEA time of a second after its pulse, so the time received before a pulse is of an earlier second.
+static time_t gpsUnixTimeAtPulse(TinyGPSPlus &gps, uint32_t msSincePulse) {
+    const uint32_t ageMs = gps.time.age();
+    const time_t received = gpsUnixTime(gps);
+    return ageMs < msSincePulse ? received : received + 1 + (ageMs - msSincePulse) / 1000;
 }
 
 namespace GPSParser {
@@ -193,7 +200,7 @@ namespace GPSParser {
                 if (!rtcSynced) {
                     // Phase 1: Initial absolute-time sync via NMEA+PPS
                     if (gps.date.isValid() && gps.time.isValid()) {
-                        time_t sec = gpsUnixTime(gps);
+                        time_t sec = gpsUnixTimeAtPulse(gps, elapsedUs / 1000);
 
                         if (sec > 0) {
                             struct timeval tv;
@@ -229,10 +236,10 @@ namespace GPSParser {
                     // Periodic full re-sync guard
                     if (millis() - lastFullSyncCheck > FullSyncIntervalMs &&
                         gps.date.isValid() && gps.time.isValid()) {
-                        time_t gpsEpoch = gpsUnixTime(gps);
+                        time_t gpsEpoch = gpsUnixTimeAtPulse(gps, elapsedUs / 1000);
 
-                        if (abs(static_cast<long>(gpsEpoch - tv.tv_sec)) > DriftThresholdSec) {
-                            ESP_LOGW(tag, "RTC drift >%ld s, triggering full re-sync", DriftThresholdSec);
+                        if (gpsEpoch != tv.tv_sec) {
+                            ESP_LOGW(tag, "RTC differs from GPS time, triggering full re-sync");
                             rtcSynced = false;
                         }
                         lastFullSyncCheck = millis();

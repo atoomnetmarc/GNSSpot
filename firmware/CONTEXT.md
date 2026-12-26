@@ -90,7 +90,7 @@ discussions, ADRs, and code reviews use these terms consistently.
 - **PPS** — Pulse Per Second, a hardware signal from the GNSS module on a
   dedicated GPIO. An interrupt timestamps each pulse. The GPS task uses it for RTC discipline to ~10 ms.
 
-- **RTC Discipline** - keeping the ESP32 system clock (RTC, real-time clock) aligned to GPS time. Phase 1 sets the absolute time from the NMEA time of day + PPS. Phase 2 uses PPS edges to keep correcting the sub-second part when it is off by more than 1 ms. The GPS task handles an edge up to ~10 ms late, because it polls every 10 ms.
+- **RTC Discipline** - keeping the ESP32 system clock (RTC, real-time clock) aligned to GPS time. Phase 1 sets the absolute time from the NMEA time + PPS. The NMEA time received before a pulse belongs to the previous second, so the pulse starts the next one. Every minute the GPS task compares the whole second with GPS time and repeats phase 1 when they differ. Phase 2 uses PPS edges to keep correcting the sub-second part when it is off by more than 1 ms. The GPS task handles an edge up to ~10 ms late, because it polls every 10 ms.
 
 ## Operational Concepts
 
