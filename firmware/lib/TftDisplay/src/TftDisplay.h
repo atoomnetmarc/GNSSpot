@@ -3,8 +3,8 @@
  * @brief Low-level TFT display hardware adapter for ILI9341 via TFT_eSPI
  *
  * Owns TFT_eSPI instance, SPI bus, and double-buffer sprite.
- * All drawing is done directly on the sprite by callers via getSprite().
- * Call pushSprite() to flush the sprite to the display.
+ * Callers draw on the sprite via getSprite() and call pushSprite() to flush it
+ * to the display, or draw directly on the display via getTFT().
  *
  * Provides cooperative SPI bus locking via tryLock()/unlock() to prevent
  * concurrent access between the TftStatus render task and screenshot reads.
@@ -37,8 +37,8 @@ public:
     TftDisplay();
 
     /**
-     * @brief Initialize display hardware and create sprite buffer
-     * @return true if initialization successful, false otherwise
+     * @brief Initialize display hardware; createSprite() creates the sprite buffer
+     * @return Always true
      */
     bool begin();
 

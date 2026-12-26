@@ -129,7 +129,7 @@ StatusData StatusCollector::collect() {
         sanitize(data);
     }
 
-    // --- AP screen override (volatile, from WebUI) ---
+    // --- AP screen override (volatile, from web UI or serial CLI) ---
     data.showAPScreen = mShowAPScreen;
 
     return data;

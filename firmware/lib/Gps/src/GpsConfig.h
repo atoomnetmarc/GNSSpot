@@ -36,6 +36,7 @@ namespace GPSConfig {
      *
      * Detects current baud rate and configures module to 115200 baud if needed.
      * Handles fallback to working baud rate if configuration fails.
+     * Calls configureSentences() once the module sends NMEA data.
      *
      * @return int The working baud rate after configuration
      */
@@ -44,10 +45,9 @@ namespace GPSConfig {
     /**
      * @brief Configure U-blox NMEA sentences output
      *
-     * Configures the module to only send specific NMEA sentences.
-     * Currently configured for GGA and RMC only to reduce data traffic.
+     * Enables all supported NMEA sentences on the module.
      *
-     * @return true if configuration commands were sent successfully
+     * @return Always true; the module response is not checked
      */
     bool configureSentences();
 }

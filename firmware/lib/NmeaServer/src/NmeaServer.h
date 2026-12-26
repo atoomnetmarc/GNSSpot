@@ -33,7 +33,8 @@ static constexpr const char *NMEA_MDNS_PROTO = "_tcp";
  *
  * Internally manages a raw BSD socket on port 10110,
  * client tracking (max NMEA_MAX_CLIENTS), and ESPmDNS service registration.
- * Clients are disconnected only on write errors (ECONNRESET/EPIPE/ENOTCONN).
+ * A client is dropped when it closes the connection, on a read error, or on a
+ * write error (ECONNRESET/EPIPE/ENOTCONN).
  *
  * Lifecycle:
  *   begin()  — initialize mutex

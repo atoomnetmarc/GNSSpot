@@ -42,7 +42,7 @@ using WiFiCallback = std::function<void()>;
  *
  * When STA connection fails after AP_FALLBACK_CYCLES full cycles, the
  * onAPFallback callbacks fire while background STA reconnect continues.
- * A config AP that runs during a fallback or a credentials change stops
+ * A config AP that runs during a fallback or a reconnect() call stops
  * through the onStopAP callbacks once the station connects.
  */
 class WiFiManager {

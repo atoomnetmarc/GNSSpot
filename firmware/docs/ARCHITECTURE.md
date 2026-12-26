@@ -44,6 +44,7 @@
 │  │  GPSDataHub ┐                                     │           │
 │  │  WiFiManager ├→ StatusCollector → TftStatus       │           │
 │  │  NmeaServer  │   (data snapshot)    (renderer)    │           │
+│  │  LastFixStore │                                   │           │
 │  │  MqttPublisher┘                                   │           │
 │  │              TftDisplay (ILI9341 via TFT_eSPI)    │           │
 │  └───────────────────────────────────────────────────┘           │
@@ -54,8 +55,8 @@
 
 - Library code in `lib/<Name>/src/`
 - Application code in `src/`
-- All module instances are `static` globals in [`src/main.cpp`](src/main.cpp)
-- Modules receive their dependencies through `begin()` methods, not constructors. This fits the Arduino initialization model.
+- All module instances are `static` globals in [`src/main.cpp`](../src/main.cpp)
+- Most modules receive their dependencies through `begin()` methods. This fits the Arduino initialization model. `StatusCollector`, `TftStatus`, `NmeaMqttBridge` and `DevicePortal` take references in their constructor, which only stores them
 - Forward declarations in headers keep coupling low
 
 | Library | Purpose |
@@ -63,12 +64,12 @@
 | `AppConfig` | ConfigStore wrapper — core keys (hostname, WiFi networks, time, portal password) plus the GNSSpot extension (MQTT, NMEA, AP password) |
 | `WiFiManager` | Poll-based STA state machine over the stored networks + callback observer, AP fallback trigger |
 | `PortalRoutes` | GNSSpot routes and status fields for DevicePortal — GNSS data with live or remembered position, settings, screenshot, dox-free and AP screen toggles, BIOS boot, reboot, factory reset |
-| `GpsParser` | Serial2 NMEA reading, TinyGPS++ parsing, PPS clock sync |
-| `GpsDataAssembler` | Pure function — extracts `GPSData` from `TinyGPSPlus` (host-testable) |
+| `Gps` | `GpsConfig`: GNSS module baud rate and sentence setup. `GpsParser`: Serial2 NMEA reading, TinyGPS++ parsing, PPS clock sync. `GpsDataAssembler`: pure function that extracts `GPSData` from `TinyGPSPlus` |
 | `GpsDataHub` | Thread-safe GPSData pub/sub with FreeRTOS task notification |
 | `GpsDataTypes` | `GPSData` struct — shared data contract |
 | `LastFixPolicy` | Pure write policy, age helpers and `ILastFixStore` seam (host-testable) |
 | `LastFixStore` | NVS-backed last valid fix using `LastFixPolicy` |
+| `NmeaSentenceBuffer` | Collects received characters into complete NMEA sentences (host-testable) |
 | `NmeaRingBuffer` | Adapter over FreeRTOS ringbuf — creation, send, receive, drop counting |
 | `NmeaDispatcher` | Ringbuffer consumer — fan-out to `std::function` subscribers |
 | `NmeaServer` | NMEA-0183 TCP server (port 10110) + mDNS advertisement (dual-stack IPv4/IPv6) |
@@ -87,7 +88,7 @@
 | `DevicePortal` | Async web server, UI shell (Device, Settings, WiFi, Time, Firmware tabs), session login, SSE state stream, OTA upload, config AP with captive DNS |
 | `SerialCLI` | Command line on the USB serial port |
 
-The web UI is the DevicePortal shell. [`webui/app-extra.js`](../webui/app-extra.js) adds the GNSS tab (MQTT, NMEA, AP password, reboot, factory reset) and the Display tab (TFT screenshot, dox-free and AP screen toggles, BIOS boot). The DevicePortal generator gzips `webui/` into `include/WebContent.h` at build time.
+The web UI is the DevicePortal shell. [`webui/app-extra.js`](../webui/app-extra.js) adds a live position map and a GNSS card to the Device tab, the GNSS tab (MQTT, NMEA, AP password, reboot, factory reset) and the Display tab (TFT screenshot, dox-free and AP screen toggles, BIOS boot). The DevicePortal generator gzips `webui/` into `include/WebContent.h` at build time.
 
 Write routes require an unlocked session. There are two exceptions: when no portal password is set, and when the config AP is active.
 
@@ -97,11 +98,12 @@ The serial CLI has the ConfigStore commands (`hostname`, `time`) plus `status`, 
 
 | Task | Module | Purpose |
 |------|--------|---------|
-| `gps` | [`lib/Gps/src/GpsParser.cpp`](lib/Gps/src/GpsParser.cpp) | Read Serial2, parse NMEA with TinyGPS++, publish to GPSDataHub + NmeaRingBuffer |
-| `nmeaDisp` | [`lib/NmeaDispatcher/src/NmeaDispatcher.cpp`](lib/NmeaDispatcher/src/NmeaDispatcher.cpp) | Consume NmeaRingBuffer, fan-out to NmeaServer + NmeaMqttBridge |
-| `publisherTask` | [`lib/MqttPublisher/src/MqttPublisher.cpp`](lib/MqttPublisher/src/MqttPublisher.cpp) | Wait on GPSDataHub notifications, publish GPS JSON to MQTT, auto-reconnect |
-| `bios` | [`lib/BiosBoot/src/BiosBoot.cpp`](lib/BiosBoot/src/BiosBoot.cpp) | Retro BIOS boot animation — runs ~8.5s during init, then hands off to TftStatus |
-| `statusTask` | [`lib/TftStatus/src/TftStatus.cpp`](lib/TftStatus/src/TftStatus.cpp) | Periodic TFT refresh — polls StatusCollector, renders StatusData snapshot |
+| `gps` | [`lib/Gps/src/GpsParser.cpp`](../lib/Gps/src/GpsParser.cpp) | Read Serial2, parse NMEA with TinyGPS++, publish to GPSDataHub + NmeaRingBuffer |
+| `nmeaDisp` | [`lib/NmeaDispatcher/src/NmeaDispatcher.cpp`](../lib/NmeaDispatcher/src/NmeaDispatcher.cpp) | Consume NmeaRingBuffer, fan-out to NmeaServer + NmeaMqttBridge |
+| `nmeaSrv` | [`lib/NmeaServer/src/NmeaServer.cpp`](../lib/NmeaServer/src/NmeaServer.cpp) | Accept TCP clients and detect disconnects - runs while the TCP server is on |
+| `mqttPub` | [`lib/MqttPublisher/src/MqttPublisher.cpp`](../lib/MqttPublisher/src/MqttPublisher.cpp) | Wait on GPSDataHub notifications, publish GPS JSON to MQTT, auto-reconnect |
+| `bios` | [`lib/BiosBoot/src/BiosBoot.cpp`](../lib/BiosBoot/src/BiosBoot.cpp) | Retro BIOS boot animation — runs ~15s during init, then hands off to TftStatus |
+| `tft` | [`lib/TftStatus/src/TftStatus.cpp`](../lib/TftStatus/src/TftStatus.cpp) | Periodic TFT refresh — polls StatusCollector, renders StatusData snapshot |
 
 ## Data Flow
 
@@ -154,19 +156,20 @@ DevicePortal
 
 ## Key Design Decisions
 
-- **No dynamic allocation during operation**: All module instances are static globals
+- **Static module instances**: All module instances are static globals. No module is created or destroyed during operation
 - **Poll-based WiFi state machine**: WiFiManager polls `WiFi.status()` in `update()` and does not depend on Arduino WiFi events.
   - Each network has a connection timeout (15s).
-  - Before a retry, WiFiManager calls `WiFi.disconnect()` and waits with exponential backoff (5s→60s).
+  - Before a retry, WiFiManager calls `WiFi.disconnect()` and waits with a growing backoff (10s, 20s, then 60s).
   - After 2 failed cycles it triggers the AP fallback.
 - **DevicePortal owns the config AP**: WiFiManager only triggers it. The station keeps retrying while the AP runs.
-  - A fallback AP, or an AP during a WiFi credentials change, stops once the station connects.
-  - An AP started at boot without networks, or with `portal on`, stays up until you save a network or run `portal off`.
+  - Saving networks in the web UI or running `portal off` stops any AP at once.
+  - A fallback AP, or an AP that is up when you run `wifi connect`, stops once the station connects.
+  - An AP started at boot without networks, or with `portal on`, otherwise stays up.
 - **Callback-based WiFi integration**: WiFiManager calls `std::function` callbacks when its state changes.
 - **Pub/sub for GPS data**: The GPS parser does not know its consumers. GPSDataHub notifies them with FreeRTOS task notifications.
 - **Ringbuffer for NMEA**: `NmeaRingBuffer` passes sentences from the GPS task to the NMEA dispatcher without locks.
-- **IMqttPublisher interface**: Makes tests with a mock possible. It has two real adapters: `MqttPublisher` for JSON and `NmeaMqttBridge` for raw NMEA.
+- **IMqttPublisher interface**: Makes tests with a mock possible. `MqttPublisher` implements it. `NmeaMqttBridge` publishes raw NMEA through it.
 - **StatusCollector split from rendering**: StatusCollector gathers data and TftStatus renders it. `renderData(StatusData)` is a pure function that you can test without hardware.
 - **GpsDataAssembler pure function**: GPS data extraction does no I/O, so you can test it on the host with recorded NMEA sentences.
-- **Remembered fix never feeds NMEA output**: The display shows a cached position with its age, and with `--` for fix, satellites and HDOP. MQTT clients get it as a retained message on `{topicBase}/gnss/last`.
+- **Remembered fix never feeds NMEA output**: The display shows a cached position with its age, and with `---` for fix, satellites and HDOP. MQTT clients get it as a retained message on `{topicBase}/gnss/last`.
 - **Bounded NVS writes**: After a move of >100 m, the device writes at most once per hour. A stationary device writes once every 24 h.

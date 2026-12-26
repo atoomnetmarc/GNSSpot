@@ -14,8 +14,9 @@
 All detailed coding rules are in [`docs/CODING_STYLE.md`](docs/CODING_STYLE.md). Key reminders:
 
 - Run `clang-format -i` on new/modified files before committing
-- Run `pio run` after code modifications (also runs `clang-tidy --fix` via [`platformio.ini`](platformio.ini))
-- Run `pio test` before marking work complete (host tests)
+- Run `pio run` after code modifications
+- Run `pio check` for `clang-tidy`. It changes files, because [`platformio.ini`](platformio.ini) sets `--fix`
+- Run `pio test -e native` before marking work complete (host tests)
 - Detect and match existing file coding style (`.clang-format` + `.clang-tidy`)
 - No God-files; refactor at ~500 lines
 - No historic references in comments

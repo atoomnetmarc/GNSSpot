@@ -1,10 +1,10 @@
 /**
  * @file StatusCollector.h
- * @brief Gathers status data from four data sources into a plain StatusData struct
+ * @brief Gathers status data from five data sources into a plain StatusData struct
  *
  * Horizontal split between data collection and rendering. StatusCollector
- * polls GPSDataHub, WiFiManager, NmeaServer, and MqttPublisher each cycle
- * and returns a StatusData snapshot. TftStatus::renderData() consumes the
+ * polls GPSDataHub, LastFixStore, WiFiManager, NmeaServer, and MqttPublisher
+ * each cycle and returns a StatusData snapshot. TftStatus::renderData() consumes the
  * snapshot as a pure function — testable without hardware.
  *
  * @copyright 2026 Marc Ketel

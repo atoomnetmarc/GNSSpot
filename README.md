@@ -13,7 +13,7 @@ The device also has a TFT status display, WiFi management, and a web UI for conf
 
 - Parsed GPS data published as JSON over MQTT
 - Raw NMEA-0183 TCP server on port 10110 with mDNS discovery (`_nmea-0183._tcp`)
-- TFT status display showing GPS fix, WiFi, NMEA clients, and MQTT state
+- TFT status display showing GPS fix, WiFi, NMEA clients, and mDNS name
 - Web-based configuration UI with a live position map and over-the-air firmware updates
 - Serial command line for status and diagnostics (type `help`)
 - PPS-disciplined RTC for ~10ms time synchronization
@@ -49,10 +49,15 @@ pio run -t upload # flash
 
 # MQTT Topics
 
-| Topic                         | Description                                  |
-| ----------------------------- | -------------------------------------------- |
-| `{topicBase}/gnss`            | Parsed GPS data as JSON                      |
-| `{topicBase}/status`          | Device status (online/offline, LWT)          |
-| `{topicBase}/nmea/raw/{type}` | Raw NMEA sentences per type (GGA, RMC, etc.) |
+| Topic                         | Description                                                                               |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| `{topicBase}/gnss`            | Parsed GPS data as JSON                                                                   |
+| `{topicBase}/gnss/last`       | Last known position as JSON (retained)                                                    |
+| `{topicBase}/status`          | Device status (online/offline, LWT, retained)                                             |
+| `{topicBase}/nmea/raw/{type}` | Raw NMEA sentences per type (`gga`, `rmc`, etc.)                                          |
+| `{topicBase}/device/{item}`   | `hostname`, `network`, `version`, `capabilities`, `config` and `boot` (retained)          |
+| `{topicBase}/wifi/rssi`       | WiFi signal strength in dBm, every 30 seconds                                             |
+| `{topicBase}/server/nmea`     | NMEA TCP server clients, client limit and dropped sentences as JSON, every 10 seconds     |
+| `{topicBase}/system/health`   | Free heap and uptime as JSON, every 60 seconds                                            |
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)

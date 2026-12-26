@@ -6,7 +6,7 @@
  *   - {prefix}/gnss      - parsed data as JSON (QoS 0)
  *   - {prefix}/gnss/last - last position as JSON (retained)
  *   - {prefix}/status    — retained "online"/"offline" (LWT)
- *   - {prefix}/device/…  — 6 retained discovery topics (published once on connect)
+ *   - {prefix}/device/…  — 6 retained discovery topics (published on connect; boot until it includes the boot time)
  *   - {prefix}/wifi/rssi — periodic RSSI (30s)
  *   - {prefix}/server/nmea — periodic NMEA stats (10s)
  *   - {prefix}/system/health — periodic health (60s)
@@ -87,7 +87,7 @@ public:
     bool isConnected() const;
 
     /// Publish (or re-publish) the retained device/network topic.
-    /// Called from publishDeviceInfo() on initial MQTT connect.
+    /// Called from publishDeviceInfo() on each MQTT connect, and when the global IPv6 address changes.
     void publishNetworkInfo();
 
 private:
@@ -110,12 +110,15 @@ private:
     unsigned long mLastReconnectAttempt = 0;
     static constexpr unsigned long RECONNECT_INTERVAL_MS = 10000;
 
+    // Holds the largest packet: device/network with the longest topic base, hostname and SSID
+    static constexpr uint16_t MQTT_BUFFER_SIZE = 512;
+
     // Periodic publish timers
     unsigned long mLastRssiPublish = 0;
     unsigned long mLastNmeaPublish = 0;
     unsigned long mLastHealthPublish = 0;
     IPAddress mPublishedIpv6;
-    bool mBootInfoPublished = false;
+    bool mBootInfoPublished = false; // Published with the boot time
 
     // FreeRTOS task - waits for GPSDataHub notifications
     static void publisherTask(void *pvParameters);
@@ -124,8 +127,9 @@ private:
     // Raw MQTT connect without side effects — used by connect() and reconnect
     bool attemptConnect();
 
-    // Discovery topics (retained — published once on connect)
+    // Discovery topics (retained - published on each connect) and periodic telemetry
     void publishDeviceInfo();
+    void publishBootInfo();
     void publishWifiRssi();
     void publishNmeaStats();
     void publishSystemHealth();

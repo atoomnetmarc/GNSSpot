@@ -27,11 +27,10 @@ When the device is in Access Point mode, a WiFi configuration prompt replaces th
 A first-time user who has just powered on the device sees at once what the next step is.
 
 ### STA Mode Bottom Panel Reorganization
-In STA mode, the bottom panel puts the information that matters most for integration first. WiFi SSID and RSSI share one row. The MQTT status row has a topic hint (e.g., "topics: gnss + raw") so visitors know which topics to subscribe to. The order is:
+In STA mode, the bottom panel puts the information that matters most for integration first. WiFi SSID and RSSI share one row. The order is:
 
 - Network identity: WiFi, IP, mode.
 - Services: NMEA port and clients, mDNS hostname.
-- Data outputs: MQTT topics.
 
 ## User Stories
 
@@ -40,13 +39,12 @@ In STA mode, the bottom panel puts the information that matters most for integra
 3. As a first-time user in AP mode, I want to know the exact URL to open (http://192.168.4.1/), so that I don't have to figure out the captive portal address.
 4. As a hackerspace visitor in STA mode, I want to see the mDNS service type on the display, so that I know what to search for with mDNS discovery tools.
 5. As a hackerspace visitor, I want to see the NMEA TCP port prominently, so that I can open a raw TCP connection without searching documentation.
-6. As a hackerspace visitor, I want to see a hint about available MQTT topics, so that I know what data I can subscribe to without trial and error.
-7. As a GPS data consumer, I want to see HDOP at a glance, so that I can quickly assess GPS fix quality without parsing MQTT JSON.
-8. As an MQTT integrator, I want VDOP and PDOP values to remain available via MQTT even though they're removed from the display, so that I can still access detailed signal quality data programmatically.
-9. As an operator, I want to see WiFi SSID, RSSI, and mode on one compact line, so that I can verify connectivity without the display feeling cluttered.
-10. As an operator, I want the display to automatically switch from the AP configuration screen to the STA network panel when WiFi connects, so that I see the transition happen in real time.
-11. As a developer, I want the display header to use the centralized product name and version from the Version namespace, so that a version bump is reflected automatically.
-12. As a developer, I want the mDNS service type to be shown or hidden based on the actual service state, so that I don't see `_nmea-0183._tcp` when the NMEA server is stopped.
+6. As a GPS data consumer, I want to see HDOP at a glance, so that I can quickly assess GPS fix quality without parsing MQTT JSON.
+7. As an MQTT integrator, I want VDOP and PDOP values to remain available via MQTT even though they're removed from the display, so that I can still access detailed signal quality data programmatically.
+8. As an operator, I want to see WiFi SSID, RSSI, and mode on one compact line, so that I can verify connectivity without the display feeling cluttered.
+9. As an operator, I want the display to automatically switch from the AP configuration screen to the STA network panel when WiFi connects, so that I see the transition happen in real time.
+10. As a developer, I want the display header to use the centralized product name and version from the Version namespace, so that a version bump is reflected automatically.
+11. As a developer, I want the mDNS service type to be shown or hidden based on the actual service state, so that I don't see `_nmea-0183._tcp` when the NMEA server is stopped.
 
 ## Implementation Decisions
 
@@ -63,14 +61,6 @@ An SSID that is wider than the display is cut off without an ellipsis or other m
 
 ### Service Type Visibility
 The right panel shows the mDNS service type only when the NMEA server is running and mDNS advertisement is enabled. Otherwise, the row is empty, so that the display never shows stale or misleading information.
-
-### MQTT Topic Hint
-In STA mode, the MQTT status row has a short hint with the available topics. When MQTT is connected, the row reads "MQTT: connected  topics: gnss + raw." When disconnected, it shows only the status without the hint.
-
-The hint uses short topic names to fit the display width:
-
-- "gnss" refers to `{topicBase}/gnss` (parsed GPS JSON).
-- "raw" refers to `{topicBase}/nmea/raw/{type}` (raw NMEA sentences via the NMEA MQTT Bridge).
 
 ### Static Label Cleanup
 The display layout function draws no static DOP labels. The sprites of the periodic data refresh paint over anything that is drawn once at boot, and they use a different row format. The three static DOP labels have no purpose and mislead developers who read the code.

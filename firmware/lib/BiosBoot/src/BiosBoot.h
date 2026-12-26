@@ -6,7 +6,7 @@
  * application startup. Runs in a dedicated FreeRTOS task so the rest
  * of setup() (WiFi, GPS, MQTT) initializes in parallel.
  *
- * After the animation completes (~8.5s), the mDone flag is set.
+ * After the animation completes (~15s), isDone() returns true.
  * Caller (main loop) should then start TftStatus normally.
  *
  * @copyright 2026 Marc Ketel

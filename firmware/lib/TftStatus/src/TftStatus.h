@@ -43,7 +43,7 @@ public:
      * @brief Constructor with StatusCollector for live data
      *
      * @param display   TFT display adapter
-     * @param collector Status data source — polls GPSDataHub, WiFiManager, NmeaServer, MqttPublisher
+     * @param collector Status data source — polls GPSDataHub, LastFixStore, WiFiManager, NmeaServer, MqttPublisher
      */
     TftStatus(TftDisplay &display, StatusCollector &collector);
 

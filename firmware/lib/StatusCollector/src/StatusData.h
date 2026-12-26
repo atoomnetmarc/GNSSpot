@@ -1,6 +1,6 @@
 /**
  * @file StatusData.h
- * @brief Plain data struct with 21 raw-value fields for TFT status screen rendering
+ * @brief Plain data struct with raw-value fields for TFT status screen rendering
  *
  * All formatting (DOP ratings, NMEA client strings, time notation) remains
  * a render concern in TftStatus. StatusData carries only raw values.
@@ -43,10 +43,10 @@ struct StatusData {
     // WiFi (from WiFiManager)
     bool wifiAPMode = false;
     bool wifiConnected = false;
-    String wifiSSID; // active SSID (AP SSID if AP mode, STA SSID if connected)
+    String wifiSSID; // STA SSID if connected without AP or AP screen, otherwise AP SSID
     String wifiIP;
     int wifiRSSI = 0;
-    String wifiAPPassword; // only populated in AP mode
+    String wifiAPPassword;
 
     // NMEA (from NmeaServer)
     bool nmeaRunning = false;
@@ -58,6 +58,6 @@ struct StatusData {
     // MQTT (from MqttPublisher)
     bool mqttConnected = false;
 
-    // UI override (from WebServer via StatusCollector)
+    // UI override (from the web UI or serial CLI via StatusCollector)
     bool showAPScreen = false;
 };

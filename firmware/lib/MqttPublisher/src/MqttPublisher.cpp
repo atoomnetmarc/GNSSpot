@@ -14,9 +14,16 @@
 #include <esp_log.h>
 #include <esp_mac.h>
 #include <esp_system.h>
+#include <esp_timer.h>
 #include <time.h>
 
 static const char *TAG = "MqttPublisher";
+
+static constexpr time_t TIME_VALID_AFTER = 1577836800; // 2020-01-01 00:00:00 UTC
+
+static bool isClockSet() {
+    return time(nullptr) >= TIME_VALID_AFTER;
+}
 
 // ---------------------------------------------------------------------------
 // Lifecycle
@@ -25,6 +32,7 @@ static const char *TAG = "MqttPublisher";
 void MqttPublisher::begin(PubSubClient &mqttClient, const String &topicBase, GPSDataHub &gpsHub,
                           const DeviceInfo &deviceInfo) {
     mMqttClient = &mqttClient;
+    mMqttClient->setBufferSize(MQTT_BUFFER_SIZE);
     mTopicBase = topicBase;
     mGpsHub = &gpsHub;
     mDeviceInfo = deviceInfo;
@@ -157,7 +165,7 @@ String MqttPublisher::getStatusTopic() const {
 }
 
 // ---------------------------------------------------------------------------
-// Discovery topics (retained, published once on MQTT connect)
+// Discovery topics (retained, published on each MQTT connect)
 // ---------------------------------------------------------------------------
 
 static const char *resetReasonString(esp_reset_reason_t reason) {
@@ -185,29 +193,6 @@ static const char *resetReasonString(esp_reset_reason_t reason) {
         default:
             return "unknown";
     }
-}
-
-static String buildIso8601BootTime() {
-    // Parse __DATE__ "Mmm dd yyyy" + __TIME__ "hh:mm:ss" into ISO 8601
-    char month[4];
-    int day, year, hour, min, sec;
-    sscanf(__DATE__, "%3s %d %d", month, &day, &year);
-    sscanf(__TIME__, "%d:%d:%d", &hour, &min, &sec);
-
-    // Month string → number
-    static const char *months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-    int mon = 1;
-    for (int i = 0; i < 12; i++) {
-        if (strcmp(month, months[i]) == 0) {
-            mon = i + 1;
-            break;
-        }
-    }
-
-    char buf[21];
-    snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02dZ", year, mon, day, hour, min, sec);
-    return String(buf);
 }
 
 void MqttPublisher::publishDeviceInfo() {
@@ -250,20 +235,30 @@ void MqttPublisher::publishDeviceInfo() {
         publish(topic.c_str(), json.c_str(), true);
     }
 
-    // 6. {base}/device/boot — only on first connect
+    // 6. {base}/device/boot - until it is published with the boot time
     if (!mBootInfoPublished) {
-        JsonDocument doc;
-        doc["reason"] = resetReasonString(esp_reset_reason());
-        doc["fw"] = mDeviceInfo.fwVersion;
-        doc["time"] = buildIso8601BootTime();
-        String json;
-        serializeJson(doc, json);
-        String topic = buildTopic("device/boot");
-        publish(topic.c_str(), json.c_str(), true);
-        mBootInfoPublished = true;
+        publishBootInfo();
     }
 
     ESP_LOGI(TAG, "Discovery topics published (boot=%s)", mBootInfoPublished ? "yes" : "first");
+}
+
+void MqttPublisher::publishBootInfo() {
+    const bool clockSet = isClockSet();
+    JsonDocument doc;
+    doc["reason"] = resetReasonString(esp_reset_reason());
+    doc["fw"] = mDeviceInfo.fwVersion;
+    if (clockSet) {
+        const time_t bootTime = time(nullptr) - static_cast<time_t>(esp_timer_get_time() / 1000000);
+        struct tm utc;
+        char timeBuf[32];
+        strftime(timeBuf, sizeof(timeBuf), "%Y-%m-%dT%H:%M:%SZ", gmtime_r(&bootTime, &utc));
+        doc["time"] = timeBuf;
+    }
+    String json;
+    serializeJson(doc, json);
+    String topic = buildTopic("device/boot");
+    mBootInfoPublished = publish(topic.c_str(), json.c_str(), true) && clockSet;
 }
 
 void MqttPublisher::publishNetworkInfo() {
@@ -368,6 +363,10 @@ void MqttPublisher::taskLoop() {
             // SLAAC assigns the global address after the connect
             if (WiFi.globalIPv6() != mPublishedIpv6) {
                 publishNetworkInfo();
+            }
+            // The first connect usually comes before the clock is set
+            if (!mBootInfoPublished && isClockSet()) {
+                publishBootInfo();
             }
         }
 

@@ -48,7 +48,7 @@ Avoid large, monolithic files. If a file exceeds ~500 lines, consider refactorin
 
 - **Library code**: `lib/<Name>/src/`
 - **Application code**: `src/`
-- **Global instances**: Created as `static` globals in [`src/main.cpp`](src/main.cpp), not in libraries
+- **Global instances**: Created as `static` globals in [`src/main.cpp`](../src/main.cpp), not in libraries
 - **Include headers**: Use forward declarations to minimize coupling
 
 ## Design Patterns
@@ -57,13 +57,14 @@ This project uses established design patterns, so that the code stays maintainab
 
 ### Dependency Injection
 
-Modules receive their dependencies through `begin()` methods. They do not create dependencies themselves. Do not inject through constructors, because Arduino/ESP32 constructors run before hardware initialization. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full DI guidelines.
+Modules receive their dependencies through `begin()` methods. They do not create dependencies themselves. Do not inject through constructors, because Arduino/ESP32 constructors run before hardware initialization. See [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) for the module structure.
 
 ### Interface-Based Programming
 
 Define abstract interfaces for components that may have multiple implementations or need to be mocked in tests.
 
-- `IMqttPublisher` — narrow interface for MQTT publishing, implemented by `MqttPublisher` ([`lib/MqttPublisher/src/IMqttPublisher.h`](lib/MqttPublisher/src/IMqttPublisher.h))
+- `IMqttPublisher` — narrow interface for MQTT publishing, implemented by `MqttPublisher` ([`lib/MqttPublisher/src/IMqttPublisher.h`](../lib/MqttPublisher/src/IMqttPublisher.h))
+- `ILastFixStore` - storage interface for the remembered fix, implemented by `LastFixStore` ([`lib/LastFixPolicy/src/ILastFixStore.h`](../lib/LastFixPolicy/src/ILastFixStore.h))
 
 Program against the interface, not the concrete class:
 

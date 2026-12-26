@@ -1,4 +1,4 @@
-# ADR-001: Static Module Instances — No Dynamic Allocation
+# ADR-001: Static Module Instances
 
 **Status**: Accepted
 
@@ -8,11 +8,11 @@ GNSSpot runs on an ESP32 microcontroller with limited heap memory. Allocating me
 
 ## Decision
 
-All module instances are static globals. There is no heap allocation after the setup phase. Constructors are lightweight; heavy initialisation happens in `begin()` methods, which setup calls.
+All module instances are static globals. No module object is created on the heap. Modules and libraries can still use the heap while they run, for example for strings, JSON documents and network buffers. Constructors are lightweight; heavy initialisation happens in `begin()` methods, which setup calls.
 
 ## Consequences
 
-- Memory usage is predictable and has a limit that is known at compile time.
-- Long uptimes do not cause problems through fragmentation.
+- The memory for the module objects is known at compile time.
+- Creating and destroying modules cannot fragment the heap. Strings, JSON documents and network buffers still can.
 - The number of modules is fixed. To add a module, you must recompile.
 - You cannot replace a module at runtime. To substitute an adapter at a seam, change the place where dependencies are wired.

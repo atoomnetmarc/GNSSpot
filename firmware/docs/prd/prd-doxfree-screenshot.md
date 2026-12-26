@@ -8,7 +8,7 @@ Without a doxing-free mode, users must redact the image by hand or not share scr
 
 ## Solution
 
-A toggle in the WebUI System tab enables "doxing-free" mode. When it is on, the TFT display shows fake values instead of sensitive data. The screenshot feature captures this sanitized display, so no post-processing is needed.
+A toggle in the WebUI Display tab enables "doxing-free" mode. When it is on, the TFT display shows fake values instead of sensitive data. The screenshot feature captures this sanitized display, so no post-processing is needed.
 
 The toggle is **volatile**: it resets to off on reboot. The device cannot stay in sanitized mode by accident, and the NVS stays clean.
 
@@ -31,6 +31,8 @@ The toggle is **volatile**: it resets to off on reboot. The device cannot stay i
 | NMEA Clients  | `4/10`          |
 | mDNS Hostname | `gnsspot`       |
 
+The fake GPS Fix, Satellites and HDOP appear only while there is a live fix. Without a live fix, the display shows the fake position as a cached position with an age of `2h`.
+
 ### Non-Sanitized Fields
 
 The following fields are left untouched — they contain no sensitive data:
@@ -42,14 +44,14 @@ The following fields are left untouched — they contain no sensitive data:
 
 ## Architecture
 
-The sanitization happens in [`StatusCollector::collect()`](lib/StatusCollector/src/StatusCollector.cpp), the single place where all display data comes together. It first gathers real data from GPSDataHub, WiFiManager, NmeaServer, and MqttPublisher. Then the `sanitize()` method overwrites the sensitive fields if the volatile `mDoxFreeEnabled` flag is set.
+The sanitization happens in [`StatusCollector::collect()`](../../lib/StatusCollector/src/StatusCollector.cpp), the single place where all display data comes together. It first gathers real data from GPSDataHub, LastFixStore, WiFiManager, NmeaServer, and MqttPublisher. Then the `sanitize()` method overwrites the sensitive fields if the volatile `mDoxFreeEnabled` flag is set.
 
-[`TftStatus::renderData()`](lib/TftStatus/src/TftStatus.cpp) is a pure function: it renders whatever `StatusData` it receives and knows nothing about dox-free mode. The screenshot feature captures whatever is on the physical TFT, so the screenshot code needs no changes.
+[`TftStatus::renderData()`](../../lib/TftStatus/src/TftStatus.cpp) is a pure function: it renders whatever `StatusData` it receives and knows nothing about dox-free mode. The screenshot feature captures whatever is on the physical TFT, so the screenshot code needs no changes.
 
 ### Data Flow
 
 ```
-WebUI Toggle → POST /api/doxfree → WebServer → StatusCollector::setDoxFreeEnabled()
+WebUI Toggle → POST /api/doxfree → PortalRoutes → StatusCollector::setDoxFreeEnabled()
                                                       ↓
                                               mDoxFreeEnabled = true (volatile)
                                                       ↓
@@ -71,7 +73,7 @@ TFT refresh (1s) → StatusCollector::collect() → sanitize(data) → TftStatus
 
 ## Testing Decisions
 
-The `sanitize()` method writes directly to `StatusData` fields: plain data assignment with no side effects. A host test can check that all sensitive fields get the expected fake values and that the other fields pass through unchanged. The existing test infrastructure verifies that the volatile flag resets on construction.
+The `sanitize()` method writes directly to `StatusData` fields: plain data assignment with no side effects. A host test can check that all sensitive fields get the expected fake values and that the other fields pass through unchanged. A host test can also check that the volatile flag is off on construction.
 
 Manual verification:
 
@@ -87,4 +89,4 @@ Manual verification:
 - Sanitizing MQTT-published data (only the TFT display is affected)
 - Sanitizing the WebUI status API response (real data is visible in the browser)
 - Persisting dox-free mode across reboots (intentionally volatile)
-- Sanitizing in AP mode config prompt (AP mode shows setup instructions, not operational data)
+- Separate handling of the AP mode config prompt. The prompt uses the same `StatusData` fields, so it shows the fake SSID and password while dox-free mode is on.

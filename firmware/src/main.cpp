@@ -152,7 +152,7 @@ void setup() {
     esp_log_level_set("*", ESP_LOG_VERBOSE);
     ESP_LOGI(TAG, "%s starting...", Version::Name);
 
-    // 1. Load config (generates OTA/AP password on first boot)
+    // 1. Load config (generates AP password on first boot)
     appConfig.begin();
     appConfig.loadAll();
 

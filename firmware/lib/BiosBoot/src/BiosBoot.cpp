@@ -2,8 +2,8 @@
  * @file BiosBoot.cpp
  * @brief Implementation of BiosBoot — retro BIOS POST animation
  *
- * Rendered directly on the TFT via getTFT(). No sprite used — this task
- * is the sole display owner during boot. The CP437 8×16 font is shared
+ * Rendered directly on the TFT via getTFT(). The memory counters use a
+ * row sprite. This task is the sole display owner during boot. The CP437 8×16 font is shared
  * with TftStatus for a seamless visual transition.
  *
  * @copyright 2026 Marc Ketel
@@ -205,7 +205,7 @@ void BiosBoot::phaseCpuInfo(const char *model, uint32_t freq,
                             uint8_t cores, uint16_t revision) {
     char buf[41];
 
-    // Row 5: blank separator
+    // Row 5: clear before drawing
     fillRow(5);
 
     // Row 5: CPU Type

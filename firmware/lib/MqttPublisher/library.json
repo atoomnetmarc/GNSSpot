@@ -1,6 +1,6 @@
 {
   "name": "MqttPublisher",
   "version": "1.0.0",
-  "description": "MQTT publisher — GNSS data via PubSubClient (NMEA raw + JSON parsed + retained last fix)",
+  "description": "MQTT publisher — GNSS data via PubSubClient (JSON parsed + retained last fix + status, discovery and telemetry)",
   "dependencies": ["LastFixPolicy"]
 }

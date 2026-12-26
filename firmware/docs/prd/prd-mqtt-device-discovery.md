@@ -11,7 +11,7 @@ The product name and version need a single source of truth. When "GNSSpot" and "
 ## Solution
 
 ### Version Standardization
-A single `Version` namespace provides the product name and version. PlatformIO build flags set them at compile time. The code uses `Version::Name`, `Version::Number`, or `Version::FullLabel` instead of hardcoded "GNSSpot" and "v1.0" strings. The NMEA Server and MQTT Publisher build the hostname from `Version::Name` (lowercased), so the mDNS hostname automatically follows a product rename.
+A single `Version` namespace provides the product name and version. PlatformIO build flags set them at compile time. The code uses `Version::Name`, `Version::Number`, or `Version::FullLabel` instead of hardcoded "GNSSpot" and "v1.0" strings. AppConfig builds the default hostname from `Version::Name` (lowercased), so the mDNS hostname automatically follows a product rename.
 
 ### MQTT Device Discovery
 Nine MQTT topics describe the device, in two layers.
@@ -23,7 +23,7 @@ Nine MQTT topics describe the device, in two layers.
 - Firmware version and build date, SDK version
 - A machine-readable list of capabilities
 - The current configuration toggle states
-- The last boot reason with timestamp
+- The last boot reason with the boot time in UTC
 
 **Telemetry Layer (3 topics, periodic, not retained)** - published at regular intervals:
 
@@ -59,7 +59,7 @@ The compile-time `Version` namespace gets its values from the PlatformIO build f
 A `DeviceInfo` struct groups the device identity data: hostname, firmware version, build date, configuration toggle states, and an optional pointer to the NMEA Server for periodic statistics. The setup code passes this struct to the MQTT Publisher, so that its initialization does not need too many parameters.
 
 ### Discovery Publication Timing
-The MQTT Publisher's `onMqttConnected` handler publishes all six retained discovery topics, after the LWT "online" message. The handler runs on the initial connection and on every successful reconnect. The boot info topic is the exception: a flag makes sure that it is published only on the first connect, because the boot reason doesn't change across reconnects.
+The MQTT Publisher's `onMqttConnected` handler publishes all six retained discovery topics, after the LWT "online" message. The handler runs on the initial connection and on every successful reconnect. The boot info topic is the exception: the boot time is absent while the clock is not set. The Publisher publishes the topic again once the clock is set. After that, a flag stops further publications, because the boot reason and boot time don't change across reconnects.
 
 ### Periodic Publication
 Three millisecond-based timers in the Publisher's FreeRTOS task loop trigger the telemetry topics. The timers do not block: they check the elapsed time and publish if the interval has passed. The Publisher reads the NMEA Server statistics through the optional pointer in the DeviceInfo struct. If no NMEA Server is configured, it does not publish that topic.
@@ -68,7 +68,7 @@ Three millisecond-based timers in the Publisher's FreeRTOS task loop trigger the
 The NMEA Server registers the mDNS TXT record ("device" = product name) in a single call, not in two different code paths. The value comes from the Version namespace.
 
 ### Hostname Derivation
-The mDNS hostname of the NMEA Server and the fallback hostname of the MQTT Publisher have the same form: the product name (lowercased) plus the last three bytes of the WiFi STA MAC address. If you change the product name, all these hostnames change automatically.
+The NMEA Server uses the hostname from the configuration as its mDNS hostname. The default hostname and the fallback hostname of the MQTT Publisher have the same form: the product name (lowercased) plus the last three bytes of the WiFi STA MAC address. If you change the product name, both change automatically. A hostname that the user saved stays the same.
 
 ## Testing Decisions
 

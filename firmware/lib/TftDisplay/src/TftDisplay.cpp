@@ -30,7 +30,7 @@ bool TftDisplay::begin() {
     Tft.fillScreen(TFT_BLUE);
 
     // Full-screen 16-bit sprite = 320×240×2 = 153KB - won't fit in ~78KB free DRAM.
-    // Callers create a smaller sprite on demand via createContentSprite() for partial updates.
+    // Callers create a smaller sprite on demand via createSprite() for partial updates.
     // Static content is drawn directly on the TFT, because it does not flicker.
 
     Initialized = true;

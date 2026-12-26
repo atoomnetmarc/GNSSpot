@@ -9,9 +9,9 @@ Feature Idea
     ↓
 [2] Implementation (Code mode)
     ↓
-[3] Format and compile (`pio run`)
+[3] Format (`clang-format -i`) and compile (`pio run`)
     ↓
-[4] Test (`pio test`)
+[4] Test (`pio test -e native`)
     ↓
 [5] User Validation
 ```
@@ -22,7 +22,7 @@ For complex features, you can create extra planning documents, such as a PRD (Pr
 
 | Artifact  | Purpose                      | Location              |
 | --------- | ---------------------------- | --------------------- |
-| PRD       | What & why (no tech details) | `docs/prd/PRD_*.md`  |
+| PRD       | What & why (no tech details) | `docs/prd/prd-*.md`  |
 | ADR       | How (technical decisions)    | `docs/adr/ADR_*.md`  |
 | Plan      | Implementation breakdown     | `plans/PLAN_*.md`    |
 | Milestones| Phased delivery plan         | `plans/MILESTONES_*.md` |
@@ -41,5 +41,5 @@ Rules for PRDs and ADRs:
 | 1    | Architect | Plan exists                        |
 | 2    | Code      | Source files                       |
 | 3    | Code      | `pio run` success                  |
-| 4    | Code      | `pio test` success                 |
+| 4    | Code      | `pio test -e native` success       |
 | 5    | User      | User confirmation of requirements  |

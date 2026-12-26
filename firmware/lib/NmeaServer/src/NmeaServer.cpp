@@ -4,7 +4,7 @@
  *
  * Raw BSD dual-stack socket on [::]:10110 accepting IPv4 and IPv6 clients.
  * Non-blocking I/O, FreeRTOS task for accept management.
- * Clients disconnected only on write errors. ESPmDNS for
+ * Clients are dropped when they close, or on read or write errors. ESPmDNS for
  * _nmea-0183._tcp service advertisement.
  *
  * @copyright 2026 Marc Ketel
@@ -170,7 +170,7 @@ bool NmeaServer::isMdnsEnabled() const {
 
 /// Check whether a raw NMEA GGA or RMC sentence reports a valid fix.
 /// GGA: field 6 (0-based) = GPS quality, 0=invalid, 1-8=valid
-/// RMC: field 1 = status, A=valid, V=warning/invalid
+/// RMC: field 2 = status, A=valid, V=warning/invalid
 /// @param sentence  raw NMEA sentence starting with '$'
 /// @return true if the sentence reports a valid fix
 static bool nmeaSentenceHasValidFix(const char *sentence) {
@@ -195,13 +195,12 @@ static bool nmeaSentenceHasValidFix(const char *sentence) {
     }
 
     if (strncmp(type, "RMC", 3) == 0) {
-        // Walk to 1st comma; next field is status (A/V)
+        // Walk to 2nd comma; next field is status (A/V)
         const char *p = strchr(sentence, ',');
-        if (!p) {
-            return false;
+        if (p) {
+            p = strchr(p + 1, ',');
         }
-        p++; // skip comma
-        return (*p == 'A');
+        return p && p[1] == 'A';
     }
 
     return false; // unknown sentence type

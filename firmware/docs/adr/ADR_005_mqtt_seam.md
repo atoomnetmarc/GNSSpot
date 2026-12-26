@@ -8,13 +8,13 @@ MQTT publishing needs a network connection, which makes the logic that depends o
 
 ## Decision
 
-An IMqttPublisher interface defines the publish operation. Two Adapters implement it: MqttPublisher wraps PubSubClient for real MQTT transport, and NmeaMqttBridge calls publish() for raw NMEA topics. Tests use a mock Adapter that records calls, so that they can check them.
+An IMqttPublisher interface defines the publish operation. One Adapter implements it in the firmware: MqttPublisher wraps PubSubClient for real MQTT transport. NmeaMqttBridge is a caller: it calls publish() for raw NMEA topics. Tests use a mock Adapter that records calls, so that they can check them.
 
-This is a real Seam: two concrete Adapters exist behind the interface, so the abstraction is not hypothetical.
+This is a real Seam: MqttPublisher and the mock both sit behind the interface, so the abstraction is not hypothetical.
 
 ## Consequences
 
 - You can test the NmeaMqttBridge logic on the host, without a network.
-- You can test the MqttPublisher JSON serialisation independently.
+- The Seam does not cover the MqttPublisher itself: its JSON serialisation has no host test.
 - A third MQTT publishing path (e.g. status heartbeat) needs no interface change, only a new caller of IMqttPublisher::publish().
-- The interface is minimal (one method), so an Adapter takes little work to write.
+- The interface is minimal (two methods: publish a message and get the topic base), so an Adapter takes little work to write.

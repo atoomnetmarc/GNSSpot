@@ -28,14 +28,16 @@ discussions, ADRs, and code reviews use these terms consistently.
   FreeRTOS tick.
 
 - **Remembered Fix** — the last valid GNSS position persisted in NVS by
-  LastFixStore. It is display-only: when no live fix exists, the TFT shows its
-  coordinates while fix, satellites and HDOP stay `--`. The `Age:` row is
+  LastFixStore. It never feeds NMEA output. A live fix is a position
+  that the GNSS module refreshed in the last 5 seconds. When no live fix exists, the TFT and
+  the web UI show its coordinates, and MQTT clients get it on
+  `{topicBase}/gnss/last`. On the TFT, fix, satellites and HDOP then stay `---`. The `Age:` row is
   always visible: `--` until a fix has been stored, then the stored age.
 
 ## Data Structures
 
 - **GPSData** — the canonical parsed GNSS data struct. Contains position,
-  altitude, fix type, satellite count, DOP values, and UTC timestamp.
+  altitude, fix type, satellite count, DOP values, speed, course, and UTC timestamp.
   Defined in GpsDataTypes; produced by GpsDataAssembler; consumed via
   GPSDataHub.
 
@@ -44,7 +46,8 @@ discussions, ADRs, and code reviews use these terms consistently.
   state. Produced by StatusCollector; consumed by TftStatus.
 
 - **LastFix** — a persisted position snapshot with UTC timestamp. Produced by
-  LastFixStore; consumed by StatusCollector when no live fix is available.
+  LastFixStore; consumed by StatusCollector, MqttPublisher and PortalRoutes when no
+  live fix is available.
 
 - **NMEA Sentence** — a raw ASCII string conforming to NMEA-0183 format
   (e.g. `$GPGGA,...`). Produced by the GPS module over UART; transported
@@ -64,7 +67,7 @@ discussions, ADRs, and code reviews use these terms consistently.
   MqttPublisher subscribes for JSON publishing; StatusCollector polls for
   display snapshots.
 
-- **Ringbuffer** — a lock-free, fixed-size circular buffer for inter-task
+- **Ringbuffer** — a fixed-size circular buffer for inter-task
   communication. In GNSSpot: NmeaRingBuffer transports raw NMEA sentences
   from the GPS task to the NMEA dispatcher task.
 
@@ -74,25 +77,26 @@ discussions, ADRs, and code reviews use these terms consistently.
   without owning resources. In GNSSpot: NmeaMqttBridge translates
   NmeaDispatcher callbacks into IMqttPublisher::publish() calls.
 
-- **Collector** - a read-only module that polls several data sources and combines the results into one snapshot. In GNSSpot: StatusCollector gathers from four sources into StatusData.
+- **Collector** - a read-only module that polls several data sources and combines the results into one snapshot. In GNSSpot: StatusCollector gathers from five sources into StatusData.
 
-- **Seam** - a place in the architecture where you can change behaviour by swapping an adapter, without changing the callers. In GNSSpot: IMqttPublisher is the primary seam, with MqttPublisher and NmeaMqttBridge as adapters.
+- **Seam** - a place in the architecture where you can change behaviour by swapping an adapter, without changing the callers. In GNSSpot: IMqttPublisher is the primary seam, with MqttPublisher as its adapter. Host tests swap in a mock.
 
 - **Adapter** — a concrete implementation behind a seam. MqttPublisher
-  adapts PubSubClient to the IMqttPublisher interface; NmeaMqttBridge
-  adapts NmeaDispatcher callbacks to the same interface.
+  adapts PubSubClient to the IMqttPublisher interface. NmeaMqttBridge is not an
+  adapter of this seam, but a caller.
 
 ## Timing and Synchronisation
 
 - **PPS** — Pulse Per Second, a hardware signal from the GNSS module on a
-  dedicated GPIO. Used for sub-microsecond RTC discipline via interrupt.
+  dedicated GPIO. An interrupt timestamps each pulse. The GPS task uses it for RTC discipline to ~10 ms.
 
-- **RTC Discipline** - keeping the ESP32 system clock (RTC, real-time clock) aligned to GPS time. Phase 1 sets the absolute time from the NMEA time of day + PPS. Phase 2 uses PPS edges to keep correcting the sub-second part.
+- **RTC Discipline** - keeping the ESP32 system clock (RTC, real-time clock) aligned to GPS time. Phase 1 sets the absolute time from the NMEA time of day + PPS. Phase 2 uses PPS edges to keep correcting the sub-second part when it is off by more than 1 ms. The GPS task handles an edge up to ~10 ms late, because it polls every 10 ms.
 
 ## Operational Concepts
 
 - **Topic** — an MQTT topic path. GNSSpot topics follow the pattern
-  `{topicBase}/gnss` (parsed JSON), `{topicBase}/status` (LWT), and
+  `{topicBase}/gnss` (parsed JSON), `{topicBase}/gnss/last` (last known
+  position), `{topicBase}/status` (LWT), and
   `{topicBase}/nmea/raw/{type}` (raw sentences per NMEA type).
 
 - **LWT** — Last Will and Testament, an MQTT retained message

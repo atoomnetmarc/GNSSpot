@@ -13,6 +13,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <chrono>
 #include <sys/time.h>
 
 static const char *tag = "GPS";
@@ -28,9 +29,19 @@ static constexpr unsigned long FullSyncIntervalMs = 60000;
 static constexpr long DriftThresholdSec = 10;
 static constexpr long PpsCorrectionThresholdUs = 1000;
 
+// A position older than this is not a live fix; TinyGPSPlus never invalidates it
+static constexpr uint32_t FixTimeoutMs = 5000;
+
 static void IRAM_ATTR ppsIsr() {
     lastPpsTime = esp_timer_get_time();
     ppsAvailable = true;
+}
+
+/// GPS date and time (UTC) as Unix time. Not mktime(): that uses the configured timezone.
+static time_t gpsUnixTime(TinyGPSPlus &gps) {
+    const std::chrono::sys_days day = std::chrono::year(gps.date.year()) / gps.date.month() / gps.date.day();
+    return static_cast<time_t>(day.time_since_epoch().count()) * 86400 +
+           gps.time.hour() * 3600 + gps.time.minute() * 60 + gps.time.second();
 }
 
 namespace GPSParser {
@@ -165,9 +176,10 @@ namespace GPSParser {
             }
             lastFixType = gpsData.FixType;
 
-            // Publish updated data to GPSDataHub
-            if (dataUpdated) {
-                gpsData.Valid = gps.location.isValid();
+            // Publish updated data to GPSDataHub, and the loss of the fix even without new data
+            const bool valid = gps.location.isValid() && gps.location.age() < FixTimeoutMs;
+            if (dataUpdated || valid != gpsData.Valid) {
+                gpsData.Valid = valid;
                 gpsDataHub->publish(gpsData);
             }
 
@@ -181,14 +193,7 @@ namespace GPSParser {
                 if (!rtcSynced) {
                     // Phase 1: Initial absolute-time sync via NMEA+PPS
                     if (gps.date.isValid() && gps.time.isValid()) {
-                        struct tm tm = {};
-                        tm.tm_year = gps.date.year() - 1900;
-                        tm.tm_mon = gps.date.month() - 1;
-                        tm.tm_mday = gps.date.day();
-                        tm.tm_hour = gps.time.hour();
-                        tm.tm_min = gps.time.minute();
-                        tm.tm_sec = gps.time.second();
-                        time_t sec = mktime(&tm);
+                        time_t sec = gpsUnixTime(gps);
 
                         if (sec > 0) {
                             struct timeval tv;
@@ -207,7 +212,8 @@ namespace GPSParser {
 
                     long usecError = tv.tv_usec;
                     if (usecError > 500000) {
-                        usecError -= 1000000; // Handle near-second wrap
+                        usecError -= 1000000; // Clock runs behind: the edge is the next second
+                        tv.tv_sec++;
                     }
 
                     if (abs(usecError) > PpsCorrectionThresholdUs) {
@@ -223,14 +229,7 @@ namespace GPSParser {
                     // Periodic full re-sync guard
                     if (millis() - lastFullSyncCheck > FullSyncIntervalMs &&
                         gps.date.isValid() && gps.time.isValid()) {
-                        struct tm tm = {};
-                        tm.tm_year = gps.date.year() - 1900;
-                        tm.tm_mon = gps.date.month() - 1;
-                        tm.tm_mday = gps.date.day();
-                        tm.tm_hour = gps.time.hour();
-                        tm.tm_min = gps.time.minute();
-                        tm.tm_sec = gps.time.second();
-                        time_t gpsEpoch = mktime(&tm);
+                        time_t gpsEpoch = gpsUnixTime(gps);
 
                         if (abs(static_cast<long>(gpsEpoch - tv.tv_sec)) > DriftThresholdSec) {
                             ESP_LOGW(tag, "RTC drift >%ld s, triggering full re-sync", DriftThresholdSec);
