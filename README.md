@@ -47,6 +47,10 @@ pio run          # build
 pio run -t upload # flash
 ```
 
+# Demo
+
+The [browser demo](demo/README.md) runs the firmware on an emulated ESP32, with a dummy GNSS receiver.
+
 # MQTT Topics
 
 | Topic                         | Description                                                                               |

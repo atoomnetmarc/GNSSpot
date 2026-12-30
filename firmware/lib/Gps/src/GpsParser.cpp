@@ -90,9 +90,9 @@ namespace GPSParser {
         const unsigned long ConfigCooldown = 60000; // 1min between configs
 
         // Initialize GPS serial and configure baud rate
-        Serial2.setRxBufferSize(2048);
-        Serial2.begin(9600, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
-        ESP_LOGI(tag, "Initializing Serial2 at 9600 baud...");
+        GNSS_SERIAL.setRxBufferSize(2048);
+        GNSS_SERIAL.begin(9600, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
+        ESP_LOGI(tag, "Initializing GNSS serial port at 9600 baud...");
 
         // Initialize PPS pin for system clock synchronization
         pinMode(GNSS_UART_PPS, INPUT);
@@ -109,10 +109,10 @@ namespace GPSParser {
             bool dataReceivedThisLoop = false;
 
             // Read and process incoming GPS characters
-            while (Serial2.available() > 0) {
+            while (GNSS_SERIAL.available() > 0) {
                 dataReceivedThisLoop = true;
                 lastDataTime = millis();
-                char c = Serial2.read();
+                char c = GNSS_SERIAL.read();
 
                 const char *sentence = nmeaBuffer.feed(c);
 
@@ -251,9 +251,9 @@ namespace GPSParser {
             if (millis() - lastDataTime > NoDataTimeout &&
                 millis() - lastConfigTime > ConfigCooldown) {
                 ESP_LOGW(tag, "No GPS data for 30s, attempting reconfiguration...");
-                Serial2.end();
-                Serial2.setRxBufferSize(2048);
-                Serial2.begin(9600, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
+                GNSS_SERIAL.end();
+                GNSS_SERIAL.setRxBufferSize(2048);
+                GNSS_SERIAL.begin(9600, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
                 GPSConfig::configureGPSBaud();
                 nmeaBuffer.reset(); // Discard partial sentences after reconnect
                 lastConfigTime = millis();

@@ -1,0 +1,4 @@
+key,type,encoding,value
+gnsspot,namespace,,
+wifi0_ssid,data,string,GNSSpot-demo
+wifi0_pass,data,string,

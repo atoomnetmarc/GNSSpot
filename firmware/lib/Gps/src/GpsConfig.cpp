@@ -34,8 +34,8 @@ namespace GPSConfig {
 
     void sendNMEACmd(const String &command) {
         String fullCommand = "$" + command + "*" + calculateChecksum(command);
-        Serial2.println(fullCommand);
-        Serial2.flush();
+        GNSS_SERIAL.println(fullCommand);
+        GNSS_SERIAL.flush();
         ESP_LOGD(tag, "Sent: %s", fullCommand.c_str());
         delay(200);
     }
@@ -52,18 +52,18 @@ namespace GPSConfig {
 
             ESP_LOGD(tag, "Trying to detect at %d baud...", currentBaud);
 
-            // Set Serial2 to current baud rate for testing
-            Serial2.end();
-            Serial2.setRxBufferSize(2048);
-            Serial2.begin(currentBaud, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
+            // Set GNSS serial port to current baud rate for testing
+            GNSS_SERIAL.end();
+            GNSS_SERIAL.setRxBufferSize(2048);
+            GNSS_SERIAL.begin(currentBaud, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
 
             // Try to read data for 3 seconds to see if we get NMEA data
             unsigned long startTime = millis();
             bool foundData = false;
 
             while (millis() - startTime < 3000) {
-                if (Serial2.available()) {
-                    char c = Serial2.read();
+                if (GNSS_SERIAL.available()) {
+                    char c = GNSS_SERIAL.read();
                     // Look for NMEA sentence start character
                     if (c == '$') {
                         foundData = true;
@@ -87,12 +87,12 @@ namespace GPSConfig {
     bool tryConfigureBaud(int fromBaud, int toBaud) {
         ESP_LOGI(tag, "Attempting to change from %d to %d baud...", fromBaud, toBaud);
 
-        Serial2.flush();
+        GNSS_SERIAL.flush();
 
-        // Set Serial2 to source baud rate
-        Serial2.end();
-        Serial2.setRxBufferSize(2048);
-        Serial2.begin(fromBaud, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
+        // Set GNSS serial port to source baud rate
+        GNSS_SERIAL.end();
+        GNSS_SERIAL.setRxBufferSize(2048);
+        GNSS_SERIAL.begin(fromBaud, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
         delay(200); // Wait for esp32 to configure baud
 
         // Use U-blox PUBX,41 command for baud rate configuration
@@ -101,10 +101,10 @@ namespace GPSConfig {
 
         sendNMEACmd(baudCommand);
 
-        // Switch Serial2 to target baud rate
-        Serial2.end();
-        Serial2.setRxBufferSize(2048);
-        Serial2.begin(toBaud, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
+        // Switch GNSS serial port to target baud rate
+        GNSS_SERIAL.end();
+        GNSS_SERIAL.setRxBufferSize(2048);
+        GNSS_SERIAL.begin(toBaud, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
 
         ESP_LOGI(tag, "Switched to %d baud, waiting for response...", toBaud);
 
@@ -113,8 +113,8 @@ namespace GPSConfig {
         bool foundData = false;
 
         while (millis() - startTime < 2000) {
-            if (Serial2.available()) {
-                char c = Serial2.read();
+            if (GNSS_SERIAL.available()) {
+                char c = GNSS_SERIAL.read();
                 // Look for NMEA sentence start character
                 if (c == '$') {
                     ESP_LOGI(tag, "Received NMEA data at %d baud - configuration successful!", toBaud);
@@ -145,9 +145,9 @@ namespace GPSConfig {
                 ESP_LOGE(tag, "Failed to configure from %d to 115200 baud", currentBaud);
                 ESP_LOGW(tag, "Falling back to working baud rate: %d", currentBaud);
                 // Switch back to the baud rate we know works
-                Serial2.end();
-                Serial2.setRxBufferSize(2048);
-                Serial2.begin(currentBaud, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
+                GNSS_SERIAL.end();
+                GNSS_SERIAL.setRxBufferSize(2048);
+                GNSS_SERIAL.begin(currentBaud, SERIAL_8N1, GNSS_UART_RX, GNSS_UART_TX);
                 workingBaud = currentBaud;
             }
         } else {
@@ -160,8 +160,8 @@ namespace GPSConfig {
         bool foundData = false;
 
         while (millis() - startTime < 3000) {
-            if (Serial2.available()) {
-                char c = Serial2.read();
+            if (GNSS_SERIAL.available()) {
+                char c = GNSS_SERIAL.read();
                 if (c == '$') {
                     ESP_LOGI(tag, "Found NMEA data at %d baud - communication verified!", workingBaud);
                     foundData = true;
