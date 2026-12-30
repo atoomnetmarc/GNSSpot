@@ -20,7 +20,7 @@ A configured fallback position for generated NMEA sentences does not solve this.
 ### Display
 
 - `StatusCollector` observes live fixes. It merges the cached position into `StatusData` only when there is no live fix. `gpsValid` stays false, so the TFT renders fix, satellites and HDOP as `---`.
-- The `Age:` row under `Alt` is always present. It shows `--` when no fix was ever stored. Otherwise it shows the age of the stored fix in seconds, minutes, hours or days, also after a reboot.
+- The `Age:` row under `Alt` is empty while a fix is live. Without a live fix, it shows `--` when no fix was ever stored. Otherwise it shows the age of the stored fix in seconds, minutes, hours or days, also after a reboot.
 - Dox-free mode replaces cached coordinates with fake values. It does not turn the cached state into a live fix.
 - The title-bar clock uses GPS time while a fix is live. It uses system time once NTP has synced or a live fix has been seen this boot. Before either event it shows `--:--:-- UTC`, because a stored fix alone does not mean that the clock is valid after a cold reboot.
 

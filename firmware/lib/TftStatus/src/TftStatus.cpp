@@ -251,21 +251,19 @@ void TftStatus::renderData(const StatusData &data) {
         Display.pushSprite(0, (ROW_GPS_BASE + 2) * FONT_H);
     }
 
-    // ── Row 5: age of the remembered fix ──
+    // ── Row 5: age of the remembered fix, empty while a fix is live ──
     {
         spr.fillSprite(TFT_BLUE);
         putCharSprite(spr, 0, DL_VERT);
 
-        char ageBuf[12];
-        if (data.hasStoredFix) {
-            LastFixPolicy::formatAge(data.fixAgeSec, ageBuf, sizeof(ageBuf));
-        } else {
-            snprintf(ageBuf, sizeof(ageBuf), "--");
-        }
-        putStringSprite(spr, 1, " Age:", C_LABEL);
-        putStringSprite(spr, 7, ageBuf, C_VALUE);
-        if (data.hasStoredFix && !data.gpsValid) {
-            putStringSprite(spr, COL_SPLIT + 2, "cached", C_VALUE);
+        if (!data.gpsValid) {
+            char ageBuf[12] = "--";
+            if (data.hasStoredFix) {
+                LastFixPolicy::formatAge(data.fixAgeSec, ageBuf, sizeof(ageBuf));
+                putStringSprite(spr, COL_SPLIT + 2, "cached", C_VALUE);
+            }
+            putStringSprite(spr, 1, " Age:", C_LABEL);
+            putStringSprite(spr, 7, ageBuf, C_VALUE);
         }
 
         putCharSprite(spr, COL_SPLIT, SL_VERT);

@@ -65,7 +65,7 @@ StatusData StatusCollector::collect() {
         }
     }
 
-    // --- Remembered fix: age is always available, coordinates only without a live fix ---
+    // --- Remembered fix: coordinates only without a live fix ---
     if (mLastFix) {
         const LastFix stored = mLastFix->get();
         if (stored.valid) {
