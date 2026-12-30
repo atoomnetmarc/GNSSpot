@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>GNSSpot demo</title>
+  <style>
+    body { margin: 0 auto; padding: 1.5rem; max-width: 640px; font: 16px/1.5 system-ui, sans-serif; background: #14161a; color: #e8e8e8; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    a { color: #8ab4ff; }
+    canvas { display: block; width: 100%; box-sizing: border-box; border: 12px solid #2a2d33; border-radius: 10px; background: #000; image-rendering: pixelated; }
+    pre { margin: 0; padding: .75rem; overflow: auto; background: #000; border-radius: 6px; font-size: .8rem; }
+    #nmea { min-height: 3.6rem; }
+    #console { height: 16rem; }
+    #status.error { color: #ff8080; }
+    #command-form { display: flex; gap: .5rem; margin-top: .5rem; }
+    #command { flex: 1; min-width: 0; font-family: monospace; }
+    input, button { padding: .4rem .6rem; font-size: 1rem; }
+  </style>
+</head>
+<body>
+  <h1>GNSSpot demo</h1>
+  <p>The real <a href="https://github.com/atoomnetmarc/GNSSpot">GNSSpot</a> firmware runs on an emulated ESP32 in your browser. The GNSS data is made up.</p>
+  <canvas id="display" width="320" height="240" role="img" aria-label="GNSSpot display"></canvas>
+  <p id="status" role="status">Loading...</p>
+  <h2>Data from the dummy GNSS receiver</h2>
+  <pre id="nmea"></pre>
+  <h2>Serial console</h2>
+  <pre id="console"></pre>
+  <form id="command-form">
+    <input id="command" aria-label="Command" placeholder="Type a command, for example: help" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button>Send</button>
+  </form>
+  <p>Your browser remembers the settings of the device. <button id="reset" type="button">Reset the demo</button></p>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
