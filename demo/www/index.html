@@ -14,7 +14,9 @@
     #nmea { min-height: 3.6rem; }
     #console { height: 16rem; }
     #status.error { color: #ff8080; }
-    summary { cursor: pointer; margin: 1rem 0 .5rem; }
+    #command-form { display: flex; gap: .5rem; margin-top: .5rem; }
+    #command { flex: 1; min-width: 0; font-family: monospace; }
+    input, button { padding: .4rem .6rem; font-size: 1rem; }
   </style>
 </head>
 <body>
@@ -24,10 +26,13 @@
   <p id="status" role="status">Loading...</p>
   <h2>Data from the dummy GNSS receiver</h2>
   <pre id="nmea"></pre>
-  <details>
-    <summary>Serial output of the firmware</summary>
-    <pre id="console"></pre>
-  </details>
+  <h2>Serial console</h2>
+  <pre id="console"></pre>
+  <form id="command-form">
+    <input id="command" aria-label="Command" placeholder="Type a command, for example: help" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button>Send</button>
+  </form>
+  <p>Your browser remembers the settings of the device. <button id="reset" type="button">Reset the demo</button></p>
   <script type="module" src="main.js"></script>
 </body>
 </html>
