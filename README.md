@@ -49,7 +49,9 @@ pio run -t upload # flash
 
 # Demo
 
-The [browser demo](demo/README.md) runs the firmware on an emulated ESP32, with a dummy GNSS receiver.
+Try GNSSpot in your browser: <https://atoomnetmarc.github.io/GNSSpot/>
+
+The demo runs the firmware on an emulated ESP32, with a dummy GNSS receiver. See [how it works](demo/README.md).
 
 # MQTT Topics
 
