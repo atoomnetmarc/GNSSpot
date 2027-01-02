@@ -2,6 +2,8 @@
 
 This demo runs the GNSSpot firmware on an emulated ESP32 in the browser. The page shows the TFT display, the NMEA sentences of a dummy GNSS receiver and the serial console. The visitor installs nothing.
 
+`www/demo.css` gives the page the look of [DevicePortal](https://github.com/atoomnetmarc/DevicePortal).
+
 # Build and run
 
 You need PlatformIO, Python 3 and curl.
